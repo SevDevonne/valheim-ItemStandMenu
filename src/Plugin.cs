@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using BepInEx;
 using HarmonyLib;
@@ -9,6 +10,7 @@ namespace ItemStandMenu
 {
     [BepInPlugin(ModIdentity.Guid, ModIdentity.Name, ModIdentity.Version)]
     [BepInDependency(Jotunn.Main.ModGuid, BepInDependency.DependencyFlags.HardDependency)]
+    [BepInDependency("seneaL.valheim.ui", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = ModIdentity.Guid;
@@ -35,6 +37,7 @@ namespace ItemStandMenu
         private Piece horizontal;
         private Piece vertical;
         private readonly List<Entry> catalogue = new List<Entry>();
+        internal event Action CatalogueInvalidated;
         private readonly List<Entry> matches = new List<Entry>();
         private readonly List<Piece> menuPool = new List<Piece>();
         private string search = string.Empty;
@@ -77,7 +80,7 @@ namespace ItemStandMenu
             ModQuery.Enable();
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(Plugin).Assembly);
-            SmoothBrainSailing.TryInstall(harmony);
+            CompatibilityManager.Initialize(harmony);
             PieceManager.OnPiecesRegistered += Register;
             ItemManager.OnItemsRegisteredFejd += Register;
 #if DEBUG
@@ -104,6 +107,7 @@ namespace ItemStandMenu
             foreach (Piece piece in menuPool) if (piece) Destroy(piece.gameObject);
             if (horizontal) Destroy(horizontal.gameObject);
             if (vertical) Destroy(vertical.gameObject);
+            CatalogueInvalidated?.Invoke();
             ClearGeneratedIcons();
             Attachment.ResetWarnings();
             Instance = null;

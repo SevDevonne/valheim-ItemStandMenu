@@ -11,14 +11,14 @@ namespace ItemStandMenu
             GameObject obj;
             try
             {
-                SmoothBrainSailing.CreatingProxy = true;
+                CompatibilityManager.CreatingProxy = true;
                 ZNetView.m_forceDisableInit = true;
                 obj = UnityEngine.Object.Instantiate(original);
             }
             finally
             {
                 ZNetView.m_forceDisableInit = oldFlag;
-                SmoothBrainSailing.CreatingProxy = false;
+                CompatibilityManager.CreatingProxy = false;
             }
             if (!obj) return null;
             obj.name = PiecePrefix + (isHorizontal ? "Horizontal" : "Vertical");

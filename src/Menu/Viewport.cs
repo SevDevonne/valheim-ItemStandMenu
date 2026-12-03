@@ -60,7 +60,7 @@ namespace ItemStandMenu
 
         internal static void Attach(BuildUi buildUi)
         {
-            if (!buildUi || ScrollField == null) return;
+            if (CompatibilityManager.UsesExternalBuildMenu || !buildUi || ScrollField == null) return;
             var candidate = ScrollField.GetValue(buildUi) as ScrollRect;
             if (!candidate) return;
             if (ui == buildUi && scroll == candidate) return;
@@ -78,6 +78,7 @@ namespace ItemStandMenu
         // Reuse the full item list only when nothing relevant has changed.
         internal static bool BeforeNativeRebuild(BuildUi buildUi)
         {
+            if (CompatibilityManager.UsesExternalBuildMenu) { Restore(); return true; }
             rebuilding = true;
             if (buildUi != ui) Attach(buildUi);
             bool isStand = StandTag(buildUi);
@@ -107,6 +108,7 @@ namespace ItemStandMenu
         internal static void AfterNativeRebuild(BuildUi buildUi)
         {
             rebuilding = false;
+            if (CompatibilityManager.UsesExternalBuildMenu) return;
             if (StandTag(buildUi))
             {
                 Activate();
@@ -263,6 +265,7 @@ namespace ItemStandMenu
 
         internal static void Tick()
         {
+            if (CompatibilityManager.UsesExternalBuildMenu) { Restore(); return; }
             if (virtualMode && ui && !StandTag(ui)) Restore();
             // Rebuild the menu when the screen or UI size changes.
             if (!virtualMode || !ui || !scroll || rebuilding) return;
@@ -275,7 +278,7 @@ namespace ItemStandMenu
 
         internal static bool SearchChanged(BuildUi buildUi, string term)
         {
-            if (!buildUi || binding || !StandTag(buildUi)) return true;
+            if (CompatibilityManager.UsesExternalBuildMenu || !buildUi || binding || !StandTag(buildUi)) return true;
             if (rebuilding) return false;
             term = (term ?? "").Trim();
             if (string.Equals(term, lastSearch, StringComparison.OrdinalIgnoreCase)) return false;
@@ -308,7 +311,8 @@ namespace ItemStandMenu
                 if (p && p.gameObject.name.StartsWith(Plugin.PiecePrefix, StringComparison.Ordinal))
                     results.RemoveAt(i);
             }
-            Plugin.Instance?.AppendChoices(table, tagId, usage, results);
+            if (!CompatibilityManager.TryAppendExternalChoices(table, tagId, usage, results))
+                Plugin.Instance?.AppendChoices(table, tagId, usage, results);
         }
     }
 }

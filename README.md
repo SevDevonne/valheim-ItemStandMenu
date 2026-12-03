@@ -53,6 +53,19 @@ Install through `Gale`, `r2modman` or `Thunderstore Mod Manager`. Required depen
 
 ## Changelog
 
+## 1.1.2 
+ - Add SenealUI compatibility
+
+### 1.1.1
+- Update README.MD
+
+### 1.1.0
+ - Improved item compatibility (more items)
+ - Iconless items now get an automatically generated icon and are no longer skipped
+ - Feast models are better supported
+ - Improved item alignment on items that don't have inherent alignment
+ - Improved diagnostic warnings.
+
 ### 1.0.0
 
 - Initial release.

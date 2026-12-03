@@ -60,6 +60,7 @@ namespace ItemStandMenu
                 var origins = SearchIndex.GetModOrigins();
                 var keys = new List<string>(items.Keys);
                 keys.Sort(StringComparer.OrdinalIgnoreCase);
+                CatalogueInvalidated?.Invoke();
                 ClearGeneratedIcons();
                 catalogue.Clear();
 #if DEBUG
@@ -204,8 +205,11 @@ namespace ItemStandMenu
         {
             if (slot < 0 || absolute < 0 || absolute >= matches.Count) return null;
             EnsureMenuPool(slot + 1);
-            Entry entry = matches[absolute];
-            Piece piece = menuPool[slot];
+            return BindEntry(menuPool[slot], matches[absolute]);
+        }
+
+        private Piece BindEntry(Piece piece, Entry entry)
+        {
             piece.m_name = entry.Label + (entry.Horizontal ? " (Horizontal)" : " (Vertical)");
             piece.m_description = entry.Description;
             piece.m_icon = entry.Icon ? entry.Icon : GeneratedIcon(entry);

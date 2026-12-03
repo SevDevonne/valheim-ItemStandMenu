@@ -9,9 +9,6 @@ namespace ItemStandMenu
     // Skip that check for previews without affecting real structures or ships.
     internal static class SmoothBrainSailing
     {
-        [ThreadStatic]
-        internal static bool CreatingProxy;
-
         internal static void TryInstall(Harmony harmony)
         {
             Type patchType = AccessTools.TypeByName("Sailing.Sailing+IncreaseHealth");
@@ -35,7 +32,7 @@ namespace ItemStandMenu
 
         private static bool BeforeSailingPrefix(WearNTear __0)
         {
-            if (CreatingProxy) return false;
+            if (CompatibilityManager.CreatingProxy) return false;
             return !__0 || !__0.GetComponent<ShortcutPiece>();
         }
     }
