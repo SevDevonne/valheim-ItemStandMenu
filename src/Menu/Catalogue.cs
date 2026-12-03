@@ -11,6 +11,8 @@ namespace ItemStandMenu
         private enum SkipReason { Excluded, InvalidData, NoModel, Unregistered }
         private readonly Dictionary<string, Sprite> generatedIcons = new Dictionary<string, Sprite>(StringComparer.Ordinal);
 
+        private readonly Dictionary<Entry, Sprite> orientationIcons = new Dictionary<Entry, Sprite>();
+
         [System.Diagnostics.Conditional("DEBUG")]
         private void RecordGallerySkip(string name, SkipReason reason)
         {
@@ -212,7 +214,7 @@ namespace ItemStandMenu
         {
             piece.m_name = entry.Label + (entry.Horizontal ? " (Horizontal)" : " (Vertical)");
             piece.m_description = entry.Description;
-            piece.m_icon = entry.Icon ? entry.Icon : GeneratedIcon(entry);
+            piece.m_icon = CatalogueIcon(entry);
             piece.m_resources = entry.DisplayRequirements;
             piece.m_usage = Piece.UsageTagFlags.Decor;
             piece.m_craftingStation = StandPieceFor(entry.Horizontal)?.m_craftingStation;
@@ -220,6 +222,17 @@ namespace ItemStandMenu
             choice.ItemName = entry.ItemName;
             choice.Horizontal = entry.Horizontal;
             return piece;
+        }
+
+        private Sprite CatalogueIcon(Entry entry)
+        {
+            Sprite source = entry.Icon ? entry.Icon : GeneratedIcon(entry);
+            if (!orientationIcons.TryGetValue(entry, out Sprite icon))
+            {
+                icon = OrientationIcon.Create(source, entry.Horizontal);
+                orientationIcons.Add(entry, icon);
+            }
+            return icon ? icon : source;
         }
 
         private Sprite GeneratedIcon(Entry entry)
@@ -264,6 +277,13 @@ namespace ItemStandMenu
 
         private void ClearGeneratedIcons()
         {
+            foreach (Sprite icon in orientationIcons.Values)
+            {
+                if (!icon) continue;
+                if (icon.texture) Destroy(icon.texture);
+                Destroy(icon);
+            }
+            orientationIcons.Clear();
             foreach (Sprite icon in generatedIcons.Values)
             {
                 if (!icon) continue;

@@ -1,24 +1,19 @@
 using System;
-using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace ItemStandMenu
 {
     [HarmonyPatch(typeof(BuildUiPieceButton), nameof(BuildUiPieceButton.Setup))]
-    internal static class OrientationBadge
+    internal static class BuildButtonLanguageCallbacks
     {
-        private static readonly FieldInfo IconField = AccessTools.Field(typeof(BuildUiPieceButton), "m_icon");
         private static readonly FieldInfo LanguageChangeField =
             AccessTools.Field(AccessTools.TypeByName("Localization"), "OnLanguageChange");
-        private static bool warnedOrientationLabels;
 
         private static void Prefix(BuildUiPieceButton __instance)
         {
-            // Removeold callbacks
+            // Remove old callbacks
             if (!__instance || LanguageChangeField == null)
                 return;
             var handlers = LanguageChangeField.GetValue(null) as Action;
@@ -28,156 +23,124 @@ namespace ItemStandMenu
                 handlers, new Action(__instance.RefreshSearchTerm)));
         }
 
-        private static string GetOrientation(string name)
-        {
-            if (name == null)
-                return null;
-            if (name.EndsWith(" (Horizontal)", StringComparison.Ordinal))
-                return "H";
-            if (name.EndsWith(" (Vertical)", StringComparison.Ordinal))
-                return "V";
-            return null;
-        }
-
-        internal static void WarnOrientationLabels()
-        {
-            if (warnedOrientationLabels)
-                return;
-            warnedOrientationLabels = true;
-            Debug.LogWarning("[Valerius Item Stand Menu] Could not display orientation labels on Hammer menu icons.");
-        }
-
-        internal static void Apply(BuildUiPieceButton button, Piece piece)
-        {
-            Postfix(button, piece);
-        }
-
-        private static void Postfix(BuildUiPieceButton __instance, Piece pieceInfo)
-        {
-            if (!__instance)
-                return;
-
-            var badge = __instance.GetComponent<OrientationBadgeView>();
-            if (!pieceInfo || !pieceInfo.GetComponent<MenuChoice>())
-            {
-
-                if (badge)
-                    badge.SetOrientation(null);
-                return;
-            }
-
-            string orientation = GetOrientation(pieceInfo.m_name);
-            if (orientation == null)
-            {
-                if (badge)
-                    badge.SetOrientation(null);
-                return;
-            }
-
-            if (!badge)
-            {
-                Image icon = IconField?.GetValue(__instance) as Image;
-                if (!icon)
-                {
-                    WarnOrientationLabels();
-                    return;
-                }
-
-                badge = __instance.gameObject.AddComponent<OrientationBadgeView>();
-                badge.Initialize(icon.rectTransform);
-            }
-
-            badge.SetOrientation(orientation);
-        }
     }
 
-    internal sealed class OrientationBadgeView : MonoBehaviour
+    internal static class OrientationIcon
     {
-        private static TMP_FontAsset cachedFont;
-        private static Material outlinedMaterial;
-        private TextMeshProUGUI label;
+        private const int IconSize = 96;
+        private static readonly Color32 Gold = new Color32(255, 202, 96, 255);
+        private static bool warned;
 
-        internal void Initialize(RectTransform icon)
+        internal static Sprite Create(Sprite source, bool horizontal)
         {
+            if (!source || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                return null;
 
-            TMP_FontAsset font = FindGameFont(icon);
-            if (!font || !font.material)
+            RenderTexture target = null;
+            RenderTexture previous = RenderTexture.active;
+            Texture2D texture = null;
+            try
             {
-                OrientationBadge.WarnOrientationLabels();
-                return;
+                // Copy the sprite region, not the entire item atlas. GPU copy also supports non-readable textures.
+                if (source.packed && source.packingRotation != SpritePackingRotation.None)
+                    throw new NotSupportedException("Rotated sprite atlas entries are not supported.");
+                Rect region = source.packed ? source.textureRect : source.rect;
+                float ratio = IconSize / Mathf.Max(region.width, region.height);
+                int width = Mathf.Max(1, Mathf.RoundToInt(region.width * ratio));
+                int height = Mathf.Max(1, Mathf.RoundToInt(region.height * ratio));
+                Texture2D original = source.texture;
+                target = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32);
+                Graphics.Blit(original, target,
+                    new Vector2(region.width / original.width, region.height / original.height),
+                    new Vector2(region.x / original.width, region.y / original.height));
+                RenderTexture.active = target;
+                texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                texture.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                Color32[] pixels = texture.GetPixels32();
+                DrawBadge(pixels, width, height, horizontal);
+                texture.SetPixels32(pixels);
+                texture.Apply(false, true);
+                texture.name = source.name + (horizontal ? "_H" : "_V");
+                texture.wrapMode = TextureWrapMode.Clamp;
+                texture.filterMode = FilterMode.Bilinear;
+                Sprite result = Sprite.Create(texture, new Rect(0, 0, width, height),
+                    new Vector2(0.5f, 0.5f), source.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+                if (!result) return null;
+                result.name = texture.name;
+                texture = null; // Ownership passes to the catalogue cache.
+                return result;
             }
-
-            var obj = new GameObject("ItemStand_OrientationBadge", typeof(RectTransform));
-            obj.SetActive(false);
-            var rect = (RectTransform)obj.transform;
-            rect.SetParent(icon, false);
-            rect.anchorMin = new Vector2(1f, 0f);
-            rect.anchorMax = new Vector2(1f, 0f);
-            rect.pivot = new Vector2(1f, 0f);
-            rect.anchoredPosition = new Vector2(-2f, 2f);
-            rect.sizeDelta = new Vector2(27f, 27f);
-            rect.localScale = Vector3.one;
-            rect.SetAsLastSibling();
-
-            var textObject = new GameObject("Letter", typeof(RectTransform));
-            var textRect = (RectTransform)textObject.transform;
-            textRect.SetParent(rect, false);
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(0.5f, 0f);
-            textRect.offsetMax = new Vector2(-0.5f, 0f);
-            textRect.localScale = Vector3.one;
-
-            label = textObject.AddComponent<TextMeshProUGUI>();
-            label.font = font;
-            label.raycastTarget = false;
-            label.alignment = TextAlignmentOptions.Center;
-            label.fontSize = 25f;
-            label.fontStyle = FontStyles.Bold;
-            label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.color = new Color32(255, 202, 96, 255);
-            if (!outlinedMaterial)
+            catch (Exception ex)
             {
-                outlinedMaterial = new Material(font.material);
-                outlinedMaterial.name = "ItemStand_BadgeOutline";
-                if (outlinedMaterial.HasProperty(ShaderUtilities.ID_OutlineColor))
-                    outlinedMaterial.SetColor(ShaderUtilities.ID_OutlineColor, Color.black);
-                if (outlinedMaterial.HasProperty(ShaderUtilities.ID_OutlineWidth))
-                    outlinedMaterial.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.20f);
-                if (outlinedMaterial.HasProperty(ShaderUtilities.ID_FaceDilate))
-                    outlinedMaterial.SetFloat(ShaderUtilities.ID_FaceDilate, 0.12f);
+                if (!warned)
+                {
+                    warned = true;
+                    Debug.LogWarning("[Valerius Item Stand Menu] Could not compose orientation icon: " + ex);
+                }
+                return null;
             }
-            label.fontSharedMaterial = outlinedMaterial;
-
+            finally
+            {
+                RenderTexture.active = previous;
+                if (target) RenderTexture.ReleaseTemporary(target);
+                if (texture) UnityEngine.Object.Destroy(texture);
+            }
         }
 
-        private static TMP_FontAsset FindGameFont(RectTransform icon)
+        private static void DrawBadge(Color32[] pixels, int width, int height, bool horizontal)
         {
-            if (cachedFont && cachedFont.material)
-                return cachedFont;
-            // Match the game menu font.
-            var ui = icon.GetComponentInParent<BuildUi>();
-            if (ui)
-                foreach (TextMeshProUGUI text in ui.GetComponentsInChildren<TextMeshProUGUI>(true))
-                    if (text && text.font && text.font.material)
-                        return cachedFont = text.font;
-
-            foreach (TextMeshProUGUI text in Resources.FindObjectsOfTypeAll<TextMeshProUGUI>())
-                if (text && text.font && text.font.material)
-                    return cachedFont = text.font;
-
-            foreach (TMP_FontAsset font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
-                if (font && font.material)
-                    return cachedFont = font;
-            return null;
+            float size = Mathf.Min(width, height) * 0.30f;
+            float margin = size * 0.18f;
+            float left = width - margin - size * 0.65f;
+            float right = width - margin;
+            float bottom = margin;
+            float top = bottom + size;
+            float middle = (top + bottom) * 0.5f;
+            float stroke = size * 0.10f;
+            float outline = size * 0.065f;
+            int minX = Mathf.Max(0, Mathf.FloorToInt(left - stroke - outline - 1));
+            int maxX = Mathf.Min(width - 1, Mathf.CeilToInt(right + stroke + outline + 1));
+            int maxY = Mathf.Min(height - 1, Mathf.CeilToInt(top + stroke + outline + 1));
+            for (int y = 0; y <= maxY; y++)
+            for (int x = minX; x <= maxX; x++)
+            {
+                var point = new Vector2(x + 0.5f, y + 0.5f);
+                float distance;
+                if (horizontal)
+                {
+                    distance = Mathf.Min(Mathf.Min(Distance(point, left, bottom, left, top),
+                        Distance(point, right, bottom, right, top)),
+                        Distance(point, left, middle, right, middle));
+                }
+                else
+                {
+                    float center = (left + right) * 0.5f;
+                    distance = Mathf.Min(Distance(point, left, top, center, bottom),
+                        Distance(point, center, bottom, right, top));
+                }
+                int index = y * width + x;
+                pixels[index] = Over(pixels[index], Color.black, Mathf.Clamp01(stroke + outline + 0.5f - distance));
+                pixels[index] = Over(pixels[index], Gold, Mathf.Clamp01(stroke + 0.5f - distance));
+            }
         }
 
-        internal void SetOrientation(string orientation)
+        private static float Distance(Vector2 point, float ax, float ay, float bx, float by)
         {
-            if (!label)
-                return;
-            label.text = orientation ?? string.Empty;
-            label.transform.parent.gameObject.SetActive(orientation != null);
+            var start = new Vector2(ax, ay);
+            var segment = new Vector2(bx - ax, by - ay);
+            float t = Mathf.Clamp01(Vector2.Dot(point - start, segment) / segment.sqrMagnitude);
+            return (point - start - t * segment).magnitude;
+        }
+
+        private static Color32 Over(Color32 background, Color foreground, float coverage)
+        {
+            if (coverage <= 0f) return background;
+            Color bg = background;
+            float remaining = bg.a * (1f - coverage);
+            float alpha = coverage + remaining;
+            return new Color((foreground.r * coverage + bg.r * remaining) / alpha,
+                (foreground.g * coverage + bg.g * remaining) / alpha,
+                (foreground.b * coverage + bg.b * remaining) / alpha, alpha);
         }
     }
 }
