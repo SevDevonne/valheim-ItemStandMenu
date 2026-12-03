@@ -1,8 +1,4 @@
-using System;
-using System.Collections.Generic;
-using BepInEx;
 using HarmonyLib;
-using Jotunn.Managers;
 using UnityEngine;
 
 namespace ItemStandMenu
@@ -50,10 +46,28 @@ namespace ItemStandMenu
             if (!target || !table || !table.IsPieceAvailable(target)) return false;
             Piece previous = player.GetSelectedPiece();
             ShortcutPiece marker = target.GetComponent<ShortcutPiece>();
+            Piece choicePiece = choice.GetComponent<Piece>();
+            ItemDrop drop = Attachment.Resolve(choice.ItemName);
+            if (!marker || !choicePiece || !drop)
+            {
+                Attachment.Warn(choice.ItemName, "selection", "Missing proxy, menu piece or registered item data.");
+                return false;
+            }
+            ItemStand stand = marker.StandPiece ? marker.StandPiece.GetComponent<ItemStand>() : null;
+            if (!stand || !stand.GetAttach(drop.m_itemData))
+            {
+                Attachment.Warn(choice.ItemName, marker.StandPrefabName, "Missing stand or attachment point.");
+                return false;
+            }
+            string previousItem = marker.ItemPrefabName;
             marker.ItemPrefabName = choice.ItemName;
 
             bool selected = player.SetSelectedPiece(target);
-            if (!selected) return false;
+            if (!selected)
+            {
+                marker.ItemPrefabName = previousItem;
+                return false;
+            }
             selectedPlacementProxy = target;
             // Remember the selected item before the menu reuses its button.
             if (!selectedDisplayPiece)
@@ -63,7 +77,6 @@ namespace ItemStandMenu
                 DontDestroyOnLoad(displayObj);
                 selectedDisplayPiece = displayObj.AddComponent<Piece>();
             }
-            Piece choicePiece = choice.GetComponent<Piece>();
             selectedDisplayPiece.m_name = choicePiece.m_name;
             selectedDisplayPiece.m_description = choicePiece.m_description;
             selectedDisplayPiece.m_icon = choicePiece.m_icon;

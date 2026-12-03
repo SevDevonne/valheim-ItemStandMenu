@@ -67,7 +67,7 @@ namespace ItemStandMenu
             Player player = Player.m_localPlayer;
             if (Plugin.Instance == null || !Plugin.Instance.SelectChoice(player, choice))
             {
-                Debug.LogWarning("[Valerius Item Stand Menu] Could not select " + choice.ItemName + " from the Hammer menu.");
+                Attachment.Warn(choice.ItemName, choice.Horizontal ? "itemstandh" : "itemstand", "Could not select item from the Hammer menu.");
                 return false;
             }
             if (!ZInput.IsTouchActive() || ZInput.HasDoubleTapped())

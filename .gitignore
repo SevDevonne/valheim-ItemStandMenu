@@ -1,9 +1,26 @@
-# Local development paths and compiled outputs
+# Local configuration
 ModConfig.props
+ModConfig.json
+ModConfig.jsonc
+*.user
+*.suo
+.env
+.env.*
+
+# Build output
+.build/
 bin/
 obj/
 Package/
 Releases/
+BuildOutput/
 *.zip
+LogOutput.log
+
+# IDE
+.vs/
+.idea/
+
+# Development references
 DEVELOPMENT.md
 DOCUMENTATION.md

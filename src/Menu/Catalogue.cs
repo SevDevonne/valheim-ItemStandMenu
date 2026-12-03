@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using BepInEx;
-using HarmonyLib;
 using Jotunn.Managers;
 using UnityEngine;
 
@@ -10,10 +8,21 @@ namespace ItemStandMenu
 {
     public sealed partial class Plugin
     {
+        private enum SkipReason { Excluded, InvalidData, NoModel, Unregistered }
+        private readonly Dictionary<string, Sprite> generatedIcons = new Dictionary<string, Sprite>(StringComparer.Ordinal);
+
+        [System.Diagnostics.Conditional("DEBUG")]
+        private void RecordGallerySkip(string name, SkipReason reason)
+        {
+#if DEBUG
+            galleryExclusions[name] = reason;
+#endif
+        }
+
         private void Register()
         {
             if (!ObjectDB.instance || building) return;
-            if (HasCatalogue && lastDatabaseCount == ObjectDB.instance.m_items.Count) return;
+            if (HasCatalogue && lastDatabase == ObjectDB.instance && lastDatabaseCount == ObjectDB.instance.m_items.Count) return;
             PieceTable hammer = PieceManager.Instance.GetPieceTable("Hammer");
             GameObject h = PrefabManager.Instance.GetPrefab("itemstandh");
             GameObject v = PrefabManager.Instance.GetPrefab("itemstand");
@@ -51,15 +60,60 @@ namespace ItemStandMenu
                 var origins = SearchIndex.GetModOrigins();
                 var keys = new List<string>(items.Keys);
                 keys.Sort(StringComparer.OrdinalIgnoreCase);
+                ClearGeneratedIcons();
                 catalogue.Clear();
+#if DEBUG
+                galleryExclusions.Clear();
+#endif
+                int excluded = 0, missingData = 0, missingModel = 0, unregistered = 0;
+#if DEBUG
+                int recoveredModels = 0, missingIcons = 0;
+#endif
                 foreach (string name in keys)
                 {
+                    if (string.Equals(name, "TrophyForestTroll", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(name, "BeardNone", StringComparison.OrdinalIgnoreCase))
+                    {
+                        excluded++;
+                        RecordGallerySkip(name, SkipReason.Excluded);
+                        continue;
+                    }
                     ItemDrop drop = items[name].GetComponent<ItemDrop>();
-                    if (!drop || drop.m_itemData == null) continue;
-                    // Include only items that can be displayed on a stand.
-                    if (!Attachment.HasModel(items[name])) continue;
-                    Sprite icon = drop.m_itemData.GetIcon();
-                    if (!icon) continue;
+                    if (!drop || drop.m_itemData?.m_shared == null)
+                    {
+                        missingData++;
+                        RecordGallerySkip(name, SkipReason.InvalidData);
+                        Attachment.Warn(name, "catalogue", "Missing item data.");
+                        continue;
+                    }
+                    GameObject source = Attachment.GetDisplaySource(items[name]);
+                    if (!source)
+                    {
+                        missingModel++;
+                        RecordGallerySkip(name, SkipReason.NoModel);
+                        continue;
+                    }
+                    if (!Attachment.Resolve(name))
+                    {
+                        unregistered++;
+                        RecordGallerySkip(name, SkipReason.Unregistered);
+                        Attachment.Warn(name, "catalogue", "Item is not registered in ObjectDB.");
+                        continue;
+                    }
+                    var data = drop.m_itemData;
+                    // Empty icon arrays are valid; a null array or negative variant is not safe in the native requirements UI.
+                    if (data.m_shared.m_icons == null || data.m_variant < 0)
+                    {
+                        missingData++;
+                        RecordGallerySkip(name, SkipReason.InvalidData);
+                        Attachment.Warn(name, "catalogue", "Invalid item icon data.");
+                        continue;
+                    }
+                    Sprite icon = data.GetIcon();
+#if DEBUG
+                    if (source == items[name]) recoveredModels++;
+                    if (!icon) missingIcons++;
+#endif
                     string token = drop.m_itemData.m_shared?.m_name;
                     string label = string.IsNullOrEmpty(token) ? name : LocalizationManager.Instance.TryTranslate(token);
                     if (string.IsNullOrEmpty(label)) label = name;
@@ -69,8 +123,14 @@ namespace ItemStandMenu
                     AddEntry(name, label, icon, description, drop, true, SearchIndex.Build(label, name, mod, drop, true));
                     AddEntry(name, label, icon, description, drop, false, SearchIndex.Build(label, name, mod, drop, false));
                 }
+#if DEBUG
+                galleryCandidates = keys.Count;
+                gallerySkipped = excluded + missingData + missingModel + unregistered;
+                gallerySkipSummary = $"Skipped: {missingModel} no attachment model, {unregistered} unregistered, {missingData} invalid data, {excluded} explicitly excluded. Recovered models: {recoveredModels}. Items needing generated icons: {missingIcons}.";
+#endif
                 RebuildMatches();
                 SetLoadedCount(BatchSize);
+                lastDatabase = ObjectDB.instance;
                 lastDatabaseCount = ObjectDB.instance.m_items.Count;
             }
             finally { building = false; }
@@ -148,7 +208,7 @@ namespace ItemStandMenu
             Piece piece = menuPool[slot];
             piece.m_name = entry.Label + (entry.Horizontal ? " (Horizontal)" : " (Vertical)");
             piece.m_description = entry.Description;
-            piece.m_icon = entry.Icon;
+            piece.m_icon = entry.Icon ? entry.Icon : GeneratedIcon(entry);
             piece.m_resources = entry.DisplayRequirements;
             piece.m_usage = Piece.UsageTagFlags.Decor;
             piece.m_craftingStation = StandPieceFor(entry.Horizontal)?.m_craftingStation;
@@ -156,6 +216,57 @@ namespace ItemStandMenu
             choice.ItemName = entry.ItemName;
             choice.Horizontal = entry.Horizontal;
             return piece;
+        }
+
+        private Sprite GeneratedIcon(Entry entry)
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return null;
+            if (!generatedIcons.TryGetValue(entry.ItemName, out Sprite icon))
+            {
+                GameObject holder = null;
+                try
+                {
+                    ItemDrop item = Attachment.Resolve(entry.ItemName);
+                    if (item)
+                    {
+                        GameObject source = Attachment.GetDisplaySource(item.gameObject);
+                        GameObject template = Model.Prepare(item.gameObject, source, out holder, out _, true);
+                        if (template && holder)
+                        {
+                            holder.transform.position = Vector3.down * 10000f;
+                            holder.SetActive(true);
+                            icon = RenderManager.Instance.Render(new RenderManager.RenderRequest(template)
+                            {
+                                Rotation = RenderManager.IsometricRotation,
+                                ParticleSimulationTime = -1f
+                            });
+                        }
+                    }
+                    if (!icon) Attachment.Warn(entry.ItemName, "icon", "Could not generate a menu icon.");
+                }
+                catch (Exception ex) { Attachment.Warn(entry.ItemName, "icon", "Icon rendering failed.", ex); }
+                finally
+                {
+                    if (holder)
+                    {
+                        holder.SetActive(false);
+                        Destroy(holder);
+                    }
+                }
+                generatedIcons[entry.ItemName] = icon;
+            }
+            return icon ? icon : StandPieceFor(entry.Horizontal)?.m_icon;
+        }
+
+        private void ClearGeneratedIcons()
+        {
+            foreach (Sprite icon in generatedIcons.Values)
+            {
+                if (!icon) continue;
+                if (icon.texture) Destroy(icon.texture);
+                Destroy(icon);
+            }
+            generatedIcons.Clear();
         }
 
         private void SetLoadedCount(int requested)

@@ -1,0 +1,29 @@
+{
+  "Mod name": "ValeriusItemStandMenu",
+  "Mod display name": "ValeriusItemStandMenu",
+  "Mod GUID": "valerius.itemstandmenu",
+  "Mod version": "1.0.0",
+  // Thunderstore name, e.g. My_First_Mod. No spaces.
+  "Mod package name": "ValeriusItemStandMenu",
+  "Mod description": "Adds a client-side visual catalogue to Valheim's Hammer for placing item stands with an item already attached.",
+  // Optional website or GitHub link.
+  "Mod website": "https://github.com/SevDevonne/valheim-ItemStandMenu",
+
+  // Mods players need installed. Keep BepInExPack.
+  // Copy each mod's Dependency string from Thunderstore.
+  "Package dependencies": ["denikson-BepInExPack_Valheim-5.4.2360", "ValheimModding-Jotunn-2.30.2"],
+
+  // Automatically referenced: assembly_valheim.dll, UnityEngine.dll, UnityEngine.CoreModule.dll,
+  // BepInEx.dll, 0Harmony.dll and Jotunn.dll (if installed).
+  // Add full DLL filenames (including .dll) in quotes, separated by commas.
+  // Example: ["UnityEngine.UI.dll"]
+  "DLL references": ["Jotunn.dll", "assembly_utils.dll", "UnityEngine.AssetBundleModule.dll", "UnityEngine.PhysicsModule.dll", "UnityEngine.UI.dll", "Unity.TextMeshPro.dll"],
+
+  // Steam > Valheim > Manage > Browse local files. Copy the game folder.
+  // Use forward slashes in paths.
+  "Valheim Path": "",
+
+  // Gale > File > Open profile folder (or game folder for manual BepInEx).
+  // Finds dependencies and deploys test builds. Blank = build only.
+  "Mod profile path": ""
+}

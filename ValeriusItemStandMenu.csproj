@@ -1,142 +1,820 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- Mod-specific identity and machine-specific paths share one editable configuration. -->
-  <Import Project="$(MSBuildProjectDirectory)\ModConfig.props"
-          Condition="Exists('$(MSBuildProjectDirectory)\ModConfig.props')" />
+<Project DefaultTargets="Build">
+  <!-- Set output paths before the SDK evaluates compiler and restore directories. -->
+  <PropertyGroup>
+    <BaseOutputPath>.build/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>.build/obj/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(MSBuildProjectDirectory)/.build/obj/</MSBuildProjectExtensionsPath>
+    <RestoreOutputPath>$(MSBuildProjectExtensionsPath)</RestoreOutputPath>
+  </PropertyGroup>
 
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
-    <Nullable>disable</Nullable>
-    <!-- Plugin identity and version are configured in ModConfig.props. -->
-    <Version>$(ModVersion)</Version>
-    <ValheimManagedPath>$(ValheimPath)\Valheim_Data\Managed</ValheimManagedPath>
-    <DeployPath>$(ModDeployPath)\$(AssemblyName)</DeployPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/.build/**;**/bin/**;**/obj/**;**/Package/**;**/Releases/**;**/BuildOutput/**;**/.git/**</DefaultItemExcludes>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GeneratedModConfig>$(MSBuildProjectDirectory)/.build/Config/ModConfig.generated.props</GeneratedModConfig>
+    <ModConfigFile Condition="'$(DesignTimeBuild)' == 'true' And '$(ModConfigFile)' == '' And Exists('$(MSBuildProjectDirectory)/ModConfig.jsonc')">$(MSBuildProjectDirectory)/ModConfig.jsonc</ModConfigFile>
+    <ModConfigFile Condition="'$(DesignTimeBuild)' == 'true' And '$(ModConfigFile)' == '' And Exists('$(MSBuildProjectDirectory)/ModConfig.props')">$(MSBuildProjectDirectory)/ModConfig.props</ModConfigFile>
+    <RuntimeAssetRoot Condition="'$(RuntimeAssetRoot)' == ''">$(MSBuildProjectDirectory)/assets</RuntimeAssetRoot>
   </PropertyGroup>
 
-  <!-- BepInPlugin attributes require compile-time constants, generated from ModConfig.props. -->
+  <Import Project="$(ResolvedConfigFile)" Condition="'$(ModConfigured)' == 'true' And Exists('$(ResolvedConfigFile)')" />
+  <!-- Cached configuration is for IDE discovery only. Real builds always reload the original file. -->
+  <Import Project="$(GeneratedModConfig)" Condition="'$(ModConfigured)' != 'true' And '$(DesignTimeBuild)' == 'true' And Exists('$(MSBuildProjectDirectory)/ModConfig.jsonc') And Exists('$(GeneratedModConfig)')" />
+  <Import Project="$(MSBuildProjectDirectory)/ModConfig.props" Condition="'$(ModConfigured)' != 'true' And '$(DesignTimeBuild)' == 'true' And !Exists('$(MSBuildProjectDirectory)/ModConfig.jsonc') And Exists('$(MSBuildProjectDirectory)/ModConfig.props')" />
+
   <PropertyGroup>
-    <GeneratedPluginMetadata>$(MSBuildProjectDirectory)\obj\PluginMetadata.g.cs</GeneratedPluginMetadata>
+    <BepInExCorePath Condition="'$(ModProfilePath)' != ''">$(ModProfilePath)/BepInEx/core</BepInExCorePath>
+    <BepInExCorePath Condition="'$(ModProfilePath)' == '' And '$(ValheimPath)' != ''">$(ValheimPath)/BepInEx/core</BepInExCorePath>
+    <!-- User paths identify installation roots; resolve the actual plugins directory here. -->
+    <DeployPluginsPath Condition="'$(ModProfilePath)' != ''">$(ModProfilePath)/BepInEx/plugins</DeployPluginsPath>
+    <ModReferenceRoot Condition="'$(ModProfilePath)' != ''">$(ModProfilePath)/BepInEx/plugins</ModReferenceRoot>
+    <ModReferenceRoot Condition="'$(ModProfilePath)' == '' And '$(ValheimPath)' != ''">$(ValheimPath)/BepInEx/plugins</ModReferenceRoot>
+    <ValheimManagedPath>$(ValheimPath)/Valheim_Data/Managed</ValheimManagedPath>
+    <AssemblyName Condition="'$(ModName)' != '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(ModName)', '^[A-Za-z][A-Za-z0-9_]*$'))">$(ModName)</AssemblyName>
+    <Version Condition="'$(ModVersion)' != '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(ModVersion)', '^\d+\.\d+\.\d+$'))">$(ModVersion)</Version>
+    <PackageDirectory>$(MSBuildProjectDirectory)/.build/Package</PackageDirectory>
+    <ReleaseDirectory>$(MSBuildProjectDirectory)/Releases</ReleaseDirectory>
+    <DeployDirectory>$(DeployPluginsPath)/$(ModName)</DeployDirectory>
   </PropertyGroup>
+
   <ItemGroup>
-    <Compile Include="$(GeneratedPluginMetadata)" Visible="false" />
+    <Compile Include="src/**/*.cs" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
   </ItemGroup>
 
-  <Target Name="GeneratePluginMetadata" BeforeTargets="CoreCompile" DependsOnTargets="ValidateModConfig">
-    <MakeDir Directories="$(MSBuildProjectDirectory)\obj" />
-    <WriteLinesToFile File="$(GeneratedPluginMetadata)"
-      Lines="namespace $(RootNamespace) { public sealed partial class Plugin { public const string PluginGuid = &quot;$(ModGuid)&quot;%3B public const string PluginName = &quot;$(ModDisplayName)&quot;%3B public const string PluginVersion = &quot;$(ModVersion)&quot;%3B } }"
-      Overwrite="true" WriteOnlyWhenDifferent="true" />
-  </Target>
-
-  <!-- BuildUi is defined by assembly_valheim.dll. Never compile decompiled copies. -->
-  <ItemGroup>
-    <Compile Remove="**/BuildUi.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Reference Include="assembly_utils">
-      <HintPath>$(ValheimManagedPath)\assembly_utils.dll</HintPath><Private>false</Private>
-    </Reference>
+  <ItemGroup Condition="'$(ModConfigured)' == 'true' Or '$(DesignTimeBuild)' == 'true'">
     <Reference Include="assembly_valheim">
-      <HintPath>$(ValheimManagedPath)\assembly_valheim.dll</HintPath><Private>false</Private>
+      <HintPath>$(ValheimManagedPath)/assembly_valheim.dll</HintPath>
+      <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine">
-      <HintPath>$(ValheimManagedPath)\UnityEngine.dll</HintPath><Private>false</Private>
+      <HintPath>$(ValheimManagedPath)/UnityEngine.dll</HintPath>
+      <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
-      <HintPath>$(ValheimManagedPath)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.AssetBundleModule">
-      <HintPath>$(ValheimManagedPath)\UnityEngine.AssetBundleModule.dll</HintPath><Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.PhysicsModule">
-      <HintPath>$(ValheimManagedPath)\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.UI">
-      <HintPath>$(ValheimManagedPath)\UnityEngine.UI.dll</HintPath><Private>false</Private>
-    </Reference>
-    <Reference Include="Unity.TextMeshPro">
-      <HintPath>$(ValheimManagedPath)\Unity.TextMeshPro.dll</HintPath><Private>false</Private>
+      <HintPath>$(ValheimManagedPath)/UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
     </Reference>
     <Reference Include="BepInEx">
-      <HintPath>$(BepInExCorePath)\BepInEx.dll</HintPath><Private>false</Private>
+      <HintPath>$(BepInExCorePath)/BepInEx.dll</HintPath>
+      <Private>false</Private>
     </Reference>
     <Reference Include="0Harmony">
-      <HintPath>$(BepInExCorePath)\0Harmony.dll</HintPath><Private>false</Private>
-    </Reference>
-    <Reference Include="Jotunn">
-      <HintPath>$(JotunnDllPath)</HintPath><Private>false</Private>
+      <HintPath>$(BepInExCorePath)/0Harmony.dll</HintPath>
+      <Private>false</Private>
     </Reference>
   </ItemGroup>
 
-  <Target Name="ValidateModConfig" BeforeTargets="ResolveReferences">
-    <Error Condition="'$(AssemblyName)' == '' Or '$(RootNamespace)' == ''"
-           Text="Set AssemblyName and RootNamespace in ModConfig.props." />
-    <Error Condition="'$(ModGuid)' == '' Or '$(ModDisplayName)' == '' Or '$(ModDescription)' == '' Or '$(ModWebsiteUrl)' == ''"
-           Text="Set ModGuid, ModDisplayName, ModDescription, and ModWebsiteUrl in ModConfig.props." />
-    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(ModVersion)', '^\d+\.\d+\.\d+$'))"
-           Text="Set ModVersion to X.Y.Z in ModConfig.props." />
-    <Error Condition="'$(ModDependencies)' == ''"
-           Text="Set ModDependencies in ModConfig.props to the required Thunderstore dependency strings." />
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)\ModConfig.props')"
-           Text="Copy ModConfig.props.example to ModConfig.props and set mod identity and local paths." />
-    <Error Condition="'$(ValheimPath)' == '' Or '$(BepInExCorePath)' == '' Or '$(JotunnDllPath)' == ''"
-           Text="Set ValheimPath, BepInExCorePath, and JotunnDllPath in ModConfig.props." />
-    <Error Condition="'$(Configuration)' == 'Debug' And '$(ModDeployPath)' == ''"
-           Text="Set ModDeployPath in ModConfig.props for Debug deployment." />
-    <Error Condition="!Exists('$(ValheimManagedPath)\assembly_utils.dll')" Text="Missing assembly_utils.dll at $(ValheimManagedPath)" />
-    <Error Condition="!Exists('$(ValheimManagedPath)\assembly_valheim.dll')"
-           Text="Missing assembly_valheim.dll at $(ValheimManagedPath)" />
-    <Error Condition="!Exists('$(ValheimManagedPath)\UnityEngine.dll')"
-           Text="Missing UnityEngine.dll at $(ValheimManagedPath)" />
-    <Error Condition="!Exists('$(ValheimManagedPath)\UnityEngine.CoreModule.dll')"
-           Text="Missing UnityEngine.CoreModule.dll at $(ValheimManagedPath)" />
-    <Error Condition="!Exists('$(ValheimManagedPath)\UnityEngine.AssetBundleModule.dll')"
-           Text="Missing UnityEngine.AssetBundleModule.dll at $(ValheimManagedPath)" />
-    <Error Condition="!Exists('$(ValheimManagedPath)\UnityEngine.PhysicsModule.dll')"
-           Text="Missing UnityEngine.PhysicsModule.dll at $(ValheimManagedPath)" />
-    <Error Condition="!Exists('$(ValheimManagedPath)\UnityEngine.UI.dll')" Text="Missing UnityEngine.UI.dll at $(ValheimManagedPath)" />
-    <Error Condition="!Exists('$(ValheimManagedPath)\Unity.TextMeshPro.dll')" Text="Missing Unity.TextMeshPro.dll at $(ValheimManagedPath)" />
-    <Error Condition="!Exists('$(BepInExCorePath)\BepInEx.dll')"
-           Text="Missing BepInEx.dll at $(BepInExCorePath)" />
-    <Error Condition="!Exists('$(BepInExCorePath)\0Harmony.dll')"
-           Text="Missing 0Harmony.dll at $(BepInExCorePath)" />
-    <Error Condition="!Exists('$(JotunnDllPath)')"
-           Text="Missing Jotunn.dll at $(JotunnDllPath)" />
+  <!-- Load local configuration before a fresh SDK project evaluation. The launcher supplies only paths to its inputs. -->
+  <UsingTask TaskName="PrepareModConfiguration" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <ProjectDirectory ParameterType="System.String" Required="true" />
+      <ProjectFile ParameterType="System.String" Required="true" />
+      <ExplicitConfig ParameterType="System.String" />
+      <GeneratedConfig ParameterType="System.String" Required="true" />
+      <ArchiveRoot ParameterType="System.String" />
+      <ArchiveDirectory ParameterType="System.String" />
+      <LauncherDirectory ParameterType="System.String" />
+      <ActualConfig ParameterType="System.String" Output="true" />
+      <ResolvedConfig ParameterType="System.String" Output="true" />
+      <AssetRoot ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var names = new[] { "ModConfig.jsonc", "ModConfig.props" };
+        var privateNames = new[] { "ModConfig.jsonc", "ModConfig.json", "ModConfig.props" };
+        var test = !String.IsNullOrWhiteSpace(ArchiveRoot);
+        var candidates = new System.Collections.Generic.List<string>();
+        var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Action<string> add = folder =>
+        {
+            if (!String.IsNullOrWhiteSpace(folder) && seen.Add(System.IO.Path.GetFullPath(folder)))
+                candidates.Add(System.IO.Path.GetFullPath(folder));
+        };
+        Func<string, bool> fail = message =>
+        {
+            Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, message);
+            Log.LogError("Setup validation failed due to the above error(s).");
+            return false;
+        };
+        try
+        {
+            if (test)
+            {
+                foreach (var name in privateNames)
+                    if (System.IO.Directory.EnumerateFiles(ArchiveRoot, name, System.IO.SearchOption.AllDirectories).Any())
+                        return fail("Source ZIP contains private " + name + ". Remove it from the archive and keep the local configuration in your working project.");
+                if (!String.IsNullOrWhiteSpace(LauncherDirectory)) add(LauncherDirectory);
+                else foreach (var start in new[] { ArchiveDirectory })
+                {
+                    if (String.IsNullOrWhiteSpace(start)) continue;
+                    var folder = new System.IO.DirectoryInfo(start);
+                    for (int i = 0; folder != null && i < 8; i++, folder = folder.Parent) add(folder.FullName);
+                }
+            }
+            else add(ProjectDirectory);
+
+            ActualConfig = ExplicitConfig;
+            if (String.IsNullOrWhiteSpace(ActualConfig))
+                ActualConfig = candidates.SelectMany(folder => names.Select(name => System.IO.Path.Combine(folder, name))).FirstOrDefault(System.IO.File.Exists);
+            if (String.IsNullOrWhiteSpace(ActualConfig))
+            {
+                var oldConfig = candidates.Select(folder => System.IO.Path.Combine(folder, "ModConfig.json")).FirstOrDefault(System.IO.File.Exists);
+                if (oldConfig != null)
+                    return fail(oldConfig + "\n  - Rename this file to ModConfig.jsonc, keeping your existing settings.");
+            }
+            if (String.IsNullOrWhiteSpace(ActualConfig))
+                ActualConfig = System.IO.Path.Combine(test && !String.IsNullOrWhiteSpace(LauncherDirectory) ? LauncherDirectory : ProjectDirectory, "ModConfig.jsonc");
+            if (!System.IO.Path.IsPathRooted(ActualConfig)) ActualConfig = System.IO.Path.Combine(ProjectDirectory, ActualConfig);
+            ActualConfig = System.IO.Path.GetFullPath(ActualConfig);
+            if (!System.IO.File.Exists(ActualConfig))
+                return fail(ActualConfig + "\n  - Copy ModConfig.example.jsonc to ModConfig.jsonc in your working project and enter the mod details and local paths.");
+
+            var configDirectory = System.IO.Path.GetDirectoryName(ActualConfig);
+            // Only alter the Git index, never the private file or the repository history.
+            Func<string, Tuple<int, string>> git = arguments =>
+            {
+                var start = new System.Diagnostics.ProcessStartInfo("git", arguments)
+                {
+                    WorkingDirectory = configDirectory, UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                using (var process = System.Diagnostics.Process.Start(start))
+                {
+                    var output = process.StandardOutput.ReadToEndAsync();
+                    var errors = process.StandardError.ReadToEndAsync();
+                    process.WaitForExit();
+                    return Tuple.Create(process.ExitCode, output.Result + (process.ExitCode == 0 ? "" : errors.Result));
+                }
+            };
+            try
+            {
+                if (git("rev-parse --is-inside-work-tree").Item1 == 0)
+                {
+                    foreach (var name in privateNames)
+                    {
+                        if (!System.IO.File.Exists(System.IO.Path.Combine(configDirectory, name))) continue;
+                        var quoted = "\"" + name + "\"";
+                        if (git("check-ignore --no-index -q -- " + quoted).Item1 != 0)
+                            return fail(System.IO.Path.Combine(configDirectory, ".gitignore") + "\n  - Add " + name + " to keep private configuration out of Git.");
+                        var tracked = git("ls-files -- " + quoted);
+                        if (tracked.Item1 != 0) return fail("Could not inspect Git tracking for " + name + ".");
+                        if (String.IsNullOrWhiteSpace(tracked.Item2)) continue;
+                        if (git("rm --cached -f --ignore-unmatch -- " + quoted).Item1 != 0)
+                            return fail("Git could not untrack " + name + ". Close any Git operation locking the index and retry.");
+                        Log.LogWarning("Private " + name + " removed from Git tracking. The local file is unchanged. Existing commits may still contain it.");
+                    }
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 2) { /* Git is optional. */ }
+
+            AssetRoot = System.IO.Path.Combine(ProjectDirectory, "assets");
+            if (test && !System.IO.Directory.Exists(AssetRoot))
+            {
+                foreach (var folder in candidates)
+                {
+                    var assets = System.IO.Path.Combine(folder, "assets");
+                    if (System.IO.File.Exists(System.IO.Path.Combine(folder, ProjectFile)) && System.IO.Directory.Exists(assets))
+                    { AssetRoot = assets; break; }
+                }
+            }
+            Log.LogMessage(Microsoft.Build.Framework.MessageImportance.Normal, "Configuration: " + ActualConfig);
+            if (String.Equals(System.IO.Path.GetExtension(ActualConfig), ".props", StringComparison.OrdinalIgnoreCase))
+            {
+                ResolvedConfig = ActualConfig; // Do not modify or migrate an existing private XML file.
+                return true;
+            }
+            if (!String.Equals(System.IO.Path.GetExtension(ActualConfig), ".jsonc", StringComparison.OrdinalIgnoreCase))
+                return fail(ActualConfig + "\n  - Expected a .jsonc configuration or legacy .props file.");
+            var script = @"$ErrorActionPreference = 'Stop'
+try {
+    $inputFile = $env:STUB_CONFIG_INPUT
+    $outputFile = $env:STUB_CONFIG_OUTPUT
+    # Windows PowerShell 5.1 rejects JSON comments. Remove comments outside quoted strings.
+    $raw = Get-Content -LiteralPath $inputFile -Raw -Encoding UTF8
+    $pattern = '""(?:\\.|[^""\\])*""|//[^\r\n]*|/\*[\s\S]*?\*/'
+    $raw = [regex]::Replace($raw, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) if ($match.Value.StartsWith('//') -or $match.Value.StartsWith('/*')) { return [regex]::Replace($match.Value, '[^\r\n]', ' ') }; return $match.Value })
+    $config = $raw | ConvertFrom-Json
+    if ($null -eq $config -or $config -isnot [pscustomobject]) { throw 'Configuration must be a JSON object.' }
+    $labels = [ordered]@{
+        'Mod name' = 'ModName'
+        'Mod display name' = 'ModDisplayName'
+        'Mod GUID' = 'ModGuid'
+        'Mod version' = 'ModVersion'
+        'Mod package name' = 'ModPackageName'
+        'Mod description' = 'ModDescription'
+        'Mod website' = 'ModWebsite'
+        'Package dependencies' = 'ModDependencies'
+        'DLL references' = 'ModReferences'
+        'Valheim Path' = 'ValheimPath'
+        'Mod profile path' = 'ModProfilePath'
+    }
+    $names = @($labels.Values)
+    $paths = @('ValheimPath','ModProfilePath')
+    $lists = @('ModDependencies','ModReferences')
+    $issues = @()
+    $values = @{}
+    function Escape-MsBuild([string]$value) {
+        return $value.Replace('%','%25').Replace('$','%24').Replace('@','%40').Replace('(','%28').Replace(')','%29').Replace(""'"",'%27').Replace('*','%2A').Replace('?','%3F').Replace(';','%3B')
+    }
+    foreach ($property in $config.PSObject.Properties) {
+        $label = $property.Name
+        $value = $property.Value
+        if ($labels.Keys -cnotcontains $label) { $issues += ""Unknown setting: $label. Use the names in ModConfig.example.jsonc.""; continue }
+        $key = $labels[$label]
+        if ($lists -contains $key) {
+            if ($null -eq $value -or $value -isnot [array]) { $issues += ""$label must be a list of quoted entries, e.g. [].""; continue }
+            $entries = @()
+            foreach ($entry in $value) {
+                if ($entry -isnot [string] -or $entry.Contains(';') -or [string]::IsNullOrWhiteSpace($entry)) { $issues += ""$label contains an invalid entry. Use a separate quoted name for each dependency.""; continue }
+                $entries += Escape-MsBuild ($entry.Trim())
+            }
+            $values[$key] = $entries -join ';'
+            continue
+        }
+        if ($value -isnot [string]) { $issues += ""$label must be enclosed in quotation marks.""; continue }
+        if ($paths -contains $key -and -not [string]::IsNullOrWhiteSpace($value)) {
+            try {
+                if (-not [IO.Path]::IsPathRooted($value)) { $value = Join-Path ([IO.Path]::GetDirectoryName($inputFile)) $value }
+                $value = [IO.Path]::GetFullPath($value)
+            } catch { $issues += ""$label is not a valid folder or file path.""; continue }
+        }
+        if ([string]::IsNullOrWhiteSpace($value)) { $value = '' }
+        $values[$key] = Escape-MsBuild $value
+    }
+    if ($issues.Count -gt 0) { [Console]::WriteLine($inputFile); foreach ($issue in $issues) { [Console]::WriteLine(('  - {0}' -f $issue)) }; exit 1 }
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($outputFile)) | Out-Null
+    $settings = New-Object System.Xml.XmlWriterSettings
+    $settings.Indent = $true
+    $settings.Encoding = New-Object System.Text.UTF8Encoding($false)
+    $writer = [Xml.XmlWriter]::Create($outputFile,$settings)
+    try {
+        $writer.WriteStartElement('Project')
+        $writer.WriteStartElement('PropertyGroup')
+        foreach ($key in $names) { if ($values.ContainsKey($key)) { $writer.WriteElementString($key,[string]$values[$key]) } }
+        $writer.WriteEndElement()
+        $writer.WriteEndElement()
+    } finally { $writer.Dispose() }
+    exit 0
+} catch {
+    [Console]::WriteLine($env:STUB_CONFIG_INPUT)
+    [Console]::WriteLine(('  - Could not read JSON configuration. {0}' -f $_.Exception.Message))
+    exit 1
+}";
+            var converter = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoLogo -NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)))
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            converter.EnvironmentVariables["STUB_CONFIG_INPUT"] = ActualConfig;
+            converter.EnvironmentVariables["STUB_CONFIG_OUTPUT"] = GeneratedConfig;
+            using (var process = System.Diagnostics.Process.Start(converter))
+            {
+                var output = process.StandardOutput.ReadToEndAsync();
+                var errors = process.StandardError.ReadToEndAsync();
+                process.WaitForExit();
+                if (process.ExitCode != 0)
+                    return fail(output.Result.Trim() + (String.IsNullOrWhiteSpace(errors.Result) ? "" : "\n" + errors.Result.Trim()));
+            }
+            ResolvedConfig = GeneratedConfig;
+        }
+        catch (Exception ex) { return fail("Configuration setup: " + ex.Message); }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="PrepareConfiguration" Condition="'$(ModConfigured)' != 'true'">
+    <PrepareModConfiguration ProjectDirectory="$(MSBuildProjectDirectory)" ProjectFile="$(MSBuildProjectFile)"
+      ExplicitConfig="$(ModConfigFile)" GeneratedConfig="$(GeneratedModConfig)"
+      ArchiveRoot="$(TestArchiveRoot)" ArchiveDirectory="$(TestSourceDirectory)" LauncherDirectory="$(LauncherDirectory)">
+      <Output TaskParameter="ActualConfig" PropertyName="ActualConfigFile" />
+      <Output TaskParameter="ResolvedConfig" PropertyName="PreparedConfigFile" />
+      <Output TaskParameter="AssetRoot" PropertyName="PreparedAssetRoot" />
+    </PrepareModConfiguration>
+    <PropertyGroup>
+      <ConfiguredProperties>ModConfigured=true;ModConfigFile=$([MSBuild]::Escape('$(ActualConfigFile)'));ResolvedConfigFile=$([MSBuild]::Escape('$(PreparedConfigFile)'));RuntimeAssetRoot=$([MSBuild]::Escape('$(PreparedAssetRoot)'))</ConfiguredProperties>
+    </PropertyGroup>
   </Target>
 
-  <!-- MSBuild release target packages the mod and generates manifest JSON through PowerShell. -->
-  <PropertyGroup>
-    <PackageDirectory>$(MSBuildProjectDirectory)\Package</PackageDirectory>
-    <ReleaseDirectory>$(MSBuildProjectDirectory)\Releases</ReleaseDirectory>
-    <ReleaseZip>$(ReleaseDirectory)\$(AssemblyName)-$(Version).zip</ReleaseZip>
-  </PropertyGroup>
+  <Target Name="DispatchConfiguredBuild" DependsOnTargets="PrepareConfiguration">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build" Properties="$(ConfiguredProperties)">
+      <Output TaskParameter="TargetOutputs" ItemName="TargetPathWithTargetPlatformMoniker" />
+    </MSBuild>
+  </Target>
 
-<Target Name="PackageRelease" AfterTargets="Build"
-          Condition="'$(Configuration)' == 'Release' And '$(DesignTimeBuild)' != 'true'">
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)\README.md')"
-           Text="Release packaging requires README.md in the project directory." />
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)\icon.png')"
-           Text="Release packaging requires icon.png in the project directory." />
-    <Error Condition="!Exists('$(TargetPath)')"
-           Text="Compiled plugin missing: $(TargetPath)" />
+  <Target Name="DispatchConfiguredClean" DependsOnTargets="PrepareConfiguration">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Clean" Properties="$(ConfiguredProperties)" />
+  </Target>
 
+  <!-- Resolve explicitly listed DLL names. No dependency is copied into the mod. -->
+  <UsingTask TaskName="FindModReferences" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Names ParameterType="System.String" />
+      <PluginRoot ParameterType="System.String" />
+      <ManagedRoot ParameterType="System.String" />
+      <ConfigPath ParameterType="System.String" Required="true" />
+      <References ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+      <Issues ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var resolved = new System.Collections.Generic.List<Microsoft.Build.Framework.ITaskItem>();
+        var issues = new System.Collections.Generic.List<Microsoft.Build.Framework.ITaskItem>();
+        var names = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var builtIn = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "assembly_valheim.dll", "UnityEngine.dll", "UnityEngine.CoreModule.dll", "BepInEx.dll", "0Harmony.dll"
+        };
+        Action<string, string> issue = (name, detail) =>
+        {
+            var item = new Microsoft.Build.Utilities.TaskItem(name);
+            item.SetMetadata("Location", ConfigPath);
+            item.SetMetadata("Detail", detail);
+            issues.Add(item);
+        };
+        foreach (var entry in (Names ?? "").Split(';'))
+        {
+            var name = entry.Trim();
+            if (name.Length == 0) continue;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^[A-Za-z0-9_][A-Za-z0-9_. -]*\.dll$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                issue("InvalidReference", "DLL references expects DLL filenames, not full paths. Example: ExampleApi.dll. Invalid entry: " + name);
+                continue;
+            }
+            if (!builtIn.Contains(name)) names.Add(name);
+        }
+        bool jotunnRequired = names.Contains("Jotunn.dll");
+        names.Add("Jotunn.dll"); // Preserve automatic optional Jotunn support.
+        var found = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string>>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (!String.IsNullOrWhiteSpace(PluginRoot) && System.IO.Directory.Exists(PluginRoot))
+            {
+                foreach (var file in System.IO.Directory.EnumerateFiles(PluginRoot, "*.dll", System.IO.SearchOption.AllDirectories))
+                {
+                    var name = System.IO.Path.GetFileName(file);
+                    if (!names.Contains(name)) continue;
+                    if (!found.ContainsKey(name)) found[name] = new System.Collections.Generic.List<string>();
+                    found[name].Add(file);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            issue("ReferenceSearch", "Could not search the mod plugins folder: " + ex.Message);
+        }
+        foreach (var name in names)
+        {
+            var candidates = new System.Collections.Generic.List<string>();
+            bool jotunn = String.Equals(name, "Jotunn.dll", StringComparison.OrdinalIgnoreCase);
+            if (found.ContainsKey(name)) candidates.AddRange(found[name]);
+            // Game/Unity assemblies can also be explicitly requested by filename.
+            if (!jotunn && !String.IsNullOrWhiteSpace(ManagedRoot))
+            {
+                var managed = System.IO.Path.Combine(ManagedRoot, name);
+                if (System.IO.File.Exists(managed)) candidates.Add(managed);
+            }
+            if (candidates.Count == 0)
+            {
+                if (!jotunn || jotunnRequired)
+                    issue("MissingReference", name + " was not found. Check BepInEx/plugins in your test profile (including subfolders) or Valheim_Data/Managed in the game folder. Install the required mod or correct the DLL filename. Remove the entry only if your code does not need it.");
+                continue;
+            }
+            if (candidates.Count > 1)
+            {
+                issue("DuplicateReference", "Multiple copies of " + name + " found. Keep only the intended version in the game/profile. " + String.Join(" | ", candidates));
+                continue;
+            }
+            var reference = new Microsoft.Build.Utilities.TaskItem(System.IO.Path.GetFileNameWithoutExtension(name));
+            reference.SetMetadata("HintPath", System.IO.Path.GetFullPath(candidates[0]));
+            reference.SetMetadata("Private", "false");
+            resolved.Add(reference);
+        }
+        References = resolved.ToArray();
+        Issues = issues.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="ResolveModReferences" BeforeTargets="ResolveAssemblyReferences" Condition="('$(ModConfigured)' == 'true' Or '$(DesignTimeBuild)' == 'true') And Exists('$(ModConfigFile)')">
+    <FindModReferences Names="$(ModReferences)" PluginRoot="$(ModReferenceRoot)"
+                       ManagedRoot="$(ValheimManagedPath)"
+                       ConfigPath="$(ModConfigFile)">
+      <Output TaskParameter="References" ItemName="ResolvedModReference" />
+      <Output TaskParameter="Issues" ItemName="SetupIssue" />
+    </FindModReferences>
+    <ItemGroup>
+      <Reference Include="@(ResolvedModReference)" />
+    </ItemGroup>
+  </Target>
+
+  <UsingTask TaskName="ReportSetupIssues" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Issues ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        foreach (var group in Issues.GroupBy(issue => issue.GetMetadata("Location"), StringComparer.OrdinalIgnoreCase))
+        {
+            Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, group.Key);
+            foreach (var issue in group.GroupBy(item => item.GetMetadata("Detail")).Select(items => items.First()))
+            {
+                Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, "  - " + issue.GetMetadata("Detail"));
+                var example = issue.GetMetadata("Example");
+                if (!String.IsNullOrWhiteSpace(example))
+                    Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, "    e.g. " + example);
+            }
+            Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, "");
+        }
+        if (Issues.Length > 0)
+        {
+            Log.LogError("Setup validation failed due to the above error(s).");
+            return false;
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- Collect independent setup issues before stopping. -->
+  <Target Name="ValidateModConfig" BeforeTargets="PrepareForBuild;ResolveAssemblyReferences;Clean"
+          DependsOnTargets="ResolveModReferences" Condition="'$(ModConfigured)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <SetupIssue Include="MissingConfig" Condition="!Exists('$(ModConfigFile)')">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Copy ModConfig.example.jsonc to ModConfig.jsonc, then enter your mod details and local paths.</Detail>
+      </SetupIssue>
+      <SetupIssue Include="ModNameMissing" Condition="Exists('$(ModConfigFile)') And (($([System.String]::IsNullOrWhiteSpace('$(ModName)'))))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod name needs to be configured.</Detail>
+        <Example>"MyMod"</Example>
+      </SetupIssue>
+      <SetupIssue Include="ModDisplayNameMissing" Condition="Exists('$(ModConfigFile)') And (($([System.String]::IsNullOrWhiteSpace('$(ModDisplayName)'))))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod display name needs to be configured.</Detail>
+        <Example>"My First Mod"</Example>
+      </SetupIssue>
+      <SetupIssue Include="ModGuidMissing" Condition="Exists('$(ModConfigFile)') And (($([System.String]::IsNullOrWhiteSpace('$(ModGuid)'))))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod GUID needs to be configured.</Detail>
+        <Example>"com.yourname.mymod"</Example>
+      </SetupIssue>
+      <SetupIssue Include="ModVersionMissing" Condition="Exists('$(ModConfigFile)') And ($([System.String]::IsNullOrWhiteSpace('$(ModVersion)')))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod version needs to be configured.</Detail>
+        <Example>"0.0.1"</Example>
+      </SetupIssue>
+      <SetupIssue Include="ModNameInvalid" Condition="Exists('$(ModConfigFile)') And (!$([System.String]::IsNullOrWhiteSpace('$(ModName)')) And !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ModName)', '^[A-Za-z][A-Za-z0-9_]*$')))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod name must start with a letter and contain only letters, numbers or underscores.</Detail>
+        <Example>"MyMod"</Example>
+      </SetupIssue>
+      <SetupIssue Include="VersionInvalid" Condition="Exists('$(ModConfigFile)') And (!$([System.String]::IsNullOrWhiteSpace('$(ModVersion)')) And !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ModVersion)', '^\d+\.\d+\.\d+$')))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod version must contain three numbers separated by dots.</Detail>
+        <Example>"0.0.1"</Example>
+      </SetupIssue>
+      <SetupIssue Include="PackageNameMissing" Condition="Exists('$(ModConfigFile)') And ($([System.String]::IsNullOrWhiteSpace('$(ModPackageName)')))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod package name needs to be configured.</Detail>
+        <Example>"My_First_Mod"</Example>
+      </SetupIssue>
+      <SetupIssue Include="PackageNameInvalid" Condition="Exists('$(ModConfigFile)') And (!$([System.String]::IsNullOrWhiteSpace('$(ModPackageName)')) And !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ModPackageName)', '^[A-Za-z0-9_]{1,128}$')))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod package name must contain only letters, numbers or underscores (maximum 128 characters).</Detail>
+        <Example>"My_First_Mod"</Example>
+      </SetupIssue>
+      <SetupIssue Include="DescriptionMissing" Condition="Exists('$(ModConfigFile)') And (('$(ValidateReleaseInputs)' == 'true' Or '$(Configuration)' == 'Release') And ($([System.String]::IsNullOrWhiteSpace('$(ModDescription)'))))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod description needs to be configured.</Detail>
+        <Example>"Adds new building pieces to Valheim."</Example>
+      </SetupIssue>
+      <SetupIssue Include="ValheimPathMissing" Condition="Exists('$(ModConfigFile)') And ($([System.String]::IsNullOrWhiteSpace('$(ValheimPath)')))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Valheim Path needs to be configured. Use the game folder containing Valheim_Data, not the DLL. In Steam: right-click Valheim &gt; Manage &gt; Browse local files.</Detail>
+        <Example>"C:/Program Files (x86)/Steam/steamapps/common/Valheim"</Example>
+      </SetupIssue>
+      <SetupIssue Include="ValheimManagedMissing" Condition="Exists('$(ModConfigFile)') And (!$([System.String]::IsNullOrWhiteSpace('$(ValheimPath)')) And !Exists('$(ValheimManagedPath)'))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Valheim Path does not contain Valheim_Data/Managed. Use the game folder containing Valheim_Data, not the DLL. In Steam: right-click Valheim &gt; Manage &gt; Browse local files.</Detail>
+        <Example>"C:/Program Files (x86)/Steam/steamapps/common/Valheim"</Example>
+      </SetupIssue>
+      <SetupIssue Include="assembly_valheimMissing" Condition="Exists('$(ModConfigFile)') And (!$([System.String]::IsNullOrWhiteSpace('$(ValheimPath)')) And Exists('$(ValheimManagedPath)') And !Exists('$(ValheimManagedPath)/assembly_valheim.dll'))">
+        <Location>$(ValheimManagedPath)/assembly_valheim.dll</Location>
+        <Detail>assembly_valheim.dll is missing. Verify Valheim game files through Steam, and check Valheim Path.</Detail>
+      </SetupIssue>
+      <SetupIssue Include="UnityEngineMissing" Condition="Exists('$(ModConfigFile)') And (!$([System.String]::IsNullOrWhiteSpace('$(ValheimPath)')) And Exists('$(ValheimManagedPath)') And !Exists('$(ValheimManagedPath)/UnityEngine.dll'))">
+        <Location>$(ValheimManagedPath)/UnityEngine.dll</Location>
+        <Detail>UnityEngine.dll is missing. Verify Valheim game files through Steam, and check Valheim Path.</Detail>
+      </SetupIssue>
+      <SetupIssue Include="UnityEngine.CoreModuleMissing" Condition="Exists('$(ModConfigFile)') And (!$([System.String]::IsNullOrWhiteSpace('$(ValheimPath)')) And Exists('$(ValheimManagedPath)') And !Exists('$(ValheimManagedPath)/UnityEngine.CoreModule.dll'))">
+        <Location>$(ValheimManagedPath)/UnityEngine.CoreModule.dll</Location>
+        <Detail>UnityEngine.CoreModule.dll is missing. Verify Valheim game files through Steam, and check Valheim Path.</Detail>
+      </SetupIssue>
+      <SetupIssue Include="ProfileMissing" Condition="Exists('$(ModConfigFile)') And ('$(ModProfilePath)' != '' And !Exists('$(ModProfilePath)'))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Mod profile path does not exist. In Gale, open the test profile &gt; File &gt; Open profile folder. Use the game folder for a manual BepInEx installation, or leave blank for build-only use.</Detail>
+        <Example>"C:/Users/YourName/AppData/Roaming/com.kesomannen.gale/valheim/profiles/MyTestProfile"</Example>
+      </SetupIssue>
+      <SetupIssue Include="CoreMissing" Condition="Exists('$(ModConfigFile)') And ('$(BepInExCorePath)' != '' And !Exists('$(BepInExCorePath)') And ('$(ModProfilePath)' == '' Or Exists('$(ModProfilePath)')))">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>BepInEx core folder not found. Install BepInExPack in the selected test profile or game folder. Check the Mod profile path and Valheim Path.</Detail>
+        <Example>"C:/Program Files (x86)/Steam/steamapps/common/Valheim/BepInEx/core"</Example>
+      </SetupIssue>
+      <SetupIssue Include="BepInExMissing" Condition="Exists('$(ModConfigFile)') And ('$(BepInExCorePath)' != '' And Exists('$(BepInExCorePath)') And !Exists('$(BepInExCorePath)/BepInEx.dll'))">
+        <Location>$(BepInExCorePath)/BepInEx.dll</Location>
+        <Detail>BepInEx.dll is missing. Install or repair BepInExPack Valheim in the selected test profile or game folder.</Detail>
+      </SetupIssue>
+      <SetupIssue Include="0HarmonyMissing" Condition="Exists('$(ModConfigFile)') And ('$(BepInExCorePath)' != '' And Exists('$(BepInExCorePath)') And !Exists('$(BepInExCorePath)/0Harmony.dll'))">
+        <Location>$(BepInExCorePath)/0Harmony.dll</Location>
+        <Detail>0Harmony.dll is missing. Install or repair BepInExPack Valheim in the selected test profile or game folder.</Detail>
+      </SetupIssue>
+      <SetupIssue Include="DeployPluginsMissing" Condition="Exists('$(ModConfigFile)') And '$(DeployPluginsPath)' != '' And !Exists('$(DeployPluginsPath)') And Exists('$(ModProfilePath)')">
+        <Location>$(ModConfigFile)</Location>
+        <Detail>Test installation is missing its BepInEx/plugins folder. Install BepInExPack and launch modded Valheim once, or correct the configured folder.</Detail>
+        <Example>Expected: $(DeployPluginsPath)</Example>
+      </SetupIssue>
+      <SetupIssue Include="README.mdMissing" Condition="('$(ValidateReleaseInputs)' == 'true' Or '$(Configuration)' == 'Release') And !Exists('$(MSBuildProjectDirectory)/README.md')">
+        <Location>$(MSBuildProjectDirectory)/README.md</Location>
+        <Detail>README.md is required for the installable package. Restore or replace this file in the project folder.</Detail>
+      </SetupIssue>
+      <SetupIssue Include="icon.pngMissing" Condition="('$(ValidateReleaseInputs)' == 'true' Or '$(Configuration)' == 'Release') And !Exists('$(MSBuildProjectDirectory)/icon.png')">
+        <Location>$(MSBuildProjectDirectory)/icon.png</Location>
+        <Detail>icon.png is required for the installable package. Restore or replace this file in the project folder.</Detail>
+      </SetupIssue>
+    </ItemGroup>
+    <ReportSetupIssues Issues="@(SetupIssue)" Condition="'@(SetupIssue)' != ''" />
+  </Target>
+
+  <!-- Explicit setup check before the script cleans existing deployment files. -->
+  <Target Name="CheckConfiguredSetup" DependsOnTargets="ValidateModConfig" />
+  <Target Name="CheckSetup" DependsOnTargets="PrepareConfiguration">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="CheckConfiguredSetup" Properties="$(ConfiguredProperties)" Condition="'$(ModConfigured)' != 'true'" />
+    <CallTarget Targets="CheckConfiguredSetup" Condition="'$(ModConfigured)' == 'true'" />
+  </Target>
+
+  <Target Name="CollectModMetadata">
+    <ItemGroup>
+      <ModMetadata Include="ModName"><Value>$(ModName)</Value></ModMetadata>
+      <ModMetadata Include="ModDisplayName"><Value>$(ModDisplayName)</Value></ModMetadata>
+      <ModMetadata Include="ModGuid"><Value>$(ModGuid)</Value></ModMetadata>
+      <ModMetadata Include="ModVersion"><Value>$(ModVersion)</Value></ModMetadata>
+      <ModMetadata Include="ModPackageName"><Value>$(ModPackageName)</Value></ModMetadata>
+      <ModMetadata Include="ModDescription"><Value>$(ModDescription)</Value></ModMetadata>
+      <ModMetadata Include="ModWebsite"><Value>$(ModWebsite)</Value></ModMetadata>
+      <ModMetadata Include="ModDependencies"><Value>$(ModDependencies)</Value></ModMetadata>
+      <ModMetadata Include="ModReferences"><Value>$(ModReferences)</Value></ModMetadata>
+    </ItemGroup>
+  </Target>
+
+  <!-- Generate identity constants without requiring a source namespace. -->
+  <Target Name="GenerateModIdentity" BeforeTargets="CoreCompile" DependsOnTargets="ValidateModConfig;CollectModMetadata" Condition="'$(ModConfigured)' == 'true'">
+    <!-- Every Debug compilation receives a distinct ID to identify the tested DLL. -->
+    <PropertyGroup>
+      <ModBuildFingerprint Condition="'$(Configuration)' == 'Debug'">$([System.Guid]::NewGuid())</ModBuildFingerprint>
+      <ModBuildFingerprint Condition="'$(Configuration)' != 'Debug'">release</ModBuildFingerprint>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteModMetadata OutputPath="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)ModIdentity.g.cs'))" Mode="Identity" Fields="@(ModMetadata)" Fingerprint="$(ModBuildFingerprint)" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)ModIdentity.g.cs" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The same generated manifest is used for Debug deployment and Release packaging. -->
+  <Target Name="GenerateManifest" DependsOnTargets="CollectModMetadata">
+    <WriteModMetadata OutputPath="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)manifest.json'))" Mode="Manifest" Fields="@(ModMetadata)" />
+  </Target>
+
+  <UsingTask TaskName="VerifyRuntimeCopies" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Destinations ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        if (Sources.Length != Destinations.Length) { Log.LogError("Deployment verification received mismatched file lists."); return false; }
+        using (var hash = System.Security.Cryptography.SHA256.Create())
+        {
+            for (int i = 0; i < Sources.Length; i++)
+            {
+                var source = Sources[i].GetMetadata("FullPath");
+                var destination = Destinations[i].GetMetadata("FullPath");
+                using (var a = System.IO.File.OpenRead(source))
+                using (var b = System.IO.File.OpenRead(destination))
+                    if (Convert.ToBase64String(hash.ComputeHash(a)) != Convert.ToBase64String(hash.ComputeHash(b)))
+                        Log.LogError("Deployment verification failed: " + destination);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- Debug: deploy DLL, symbols, manifest, and optional assets/ folder. -->
+  <Target Name="DeployDebug" AfterTargets="Build" DependsOnTargets="GenerateManifest"
+          Condition="'$(ModConfigured)' == 'true' And '$(Configuration)' == 'Debug' And '$(DesignTimeBuild)' != 'true' And '$(DeployPluginsPath)' != ''">
+    <Error Condition="!Exists('$(DeployPluginsPath)')"
+           Text="BepInEx plugins folder not found: $(DeployPluginsPath). Check the Mod profile path in $(ModConfigFile), install BepInExPack and launch modded Valheim once." />
+    <MakeDir Directories="$(DeployDirectory)" />
+    <ItemGroup>
+      <DebugOutput Include="$(TargetPath)" />
+      <DebugOutput Include="$(TargetDir)$(TargetName).pdb"
+                   Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+      <DebugOutput Include="$(TargetDir)$(TargetName).dll.mdb"
+                   Condition="Exists('$(TargetDir)$(TargetName).dll.mdb')" />
+      <DebugOutput Include="$(IntermediateOutputPath)manifest.json" />
+      <RuntimeAssets Include="$(RuntimeAssetRoot)/**/*"
+                     Exclude="$(RuntimeAssetRoot)/**/ModConfig.props;$(RuntimeAssetRoot)/**/ModConfig.jsonc;$(RuntimeAssetRoot)/**/ModConfig.json;$(RuntimeAssetRoot)/**/ModConfig.generated.props;$(ModConfigFile)"
+                     Condition="Exists('$(RuntimeAssetRoot)')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DebugOutput)" DestinationFolder="$(DeployDirectory)" SkipUnchangedFiles="false" />
+    <VerifyRuntimeCopies Sources="@(DebugOutput)" Destinations="@(DebugOutput->'$(DeployDirectory)/%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(RuntimeAssets)"
+          DestinationFiles="@(RuntimeAssets->'$(DeployDirectory)/assets/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="false" Condition="'@(RuntimeAssets)' != ''" />
+    <VerifyRuntimeCopies Sources="@(RuntimeAssets)" Destinations="@(RuntimeAssets->'$(DeployDirectory)/assets/%(RecursiveDir)%(Filename)%(Extension)')" Condition="'@(RuntimeAssets)' != ''" />
+    <Message Importance="high" Text="Deployed for testing: $(DeployDirectory)" />
+  </Target>
+
+  <!-- A tested archive is temporary. Retain its compiled output when no profile is configured. -->
+  <Target Name="RetainArchiveTestOutput" AfterTargets="Build"
+          Condition="'$(ModConfigured)' == 'true' And '$(TestArchiveRoot)' != '' And '$(Configuration)' == 'Debug' And '$(DeployPluginsPath)' == '' And '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <TestOutputDirectory>$(LauncherDirectory)/.build/BuildOutput/$(ModName)</TestOutputDirectory>
+    </PropertyGroup>
+    <ItemGroup><TestOutput Include="$(TargetDir)**/*" /></ItemGroup>
+    <MakeDir Directories="$(TestOutputDirectory)" />
+    <Copy SourceFiles="@(TestOutput)" DestinationFiles="@(TestOutput->'$(TestOutputDirectory)/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Build output: $(TestOutputDirectory)" />
+  </Target>
+
+  <!-- Clean only the generated runtime files owned by this mod. -->
+  <Target Name="CleanDebugDeployment" AfterTargets="Clean"
+          Condition="'$(ModConfigured)' == 'true' And '$(TestMode)' != 'true' And '$(PreserveDeployment)' != 'true' And '$(Configuration)' == 'Debug' And '$(DeployPluginsPath)' != '' And '$(ModName)' != '' And '$(TargetName)' != '' And Exists('$(DeployDirectory)') And $([System.Text.RegularExpressions.Regex]::IsMatch('$(ModName)', '^[A-Za-z][A-Za-z0-9_]*$')) And $([System.Text.RegularExpressions.Regex]::IsMatch('$(TargetName)', '^[A-Za-z][A-Za-z0-9_]*$'))">
+    <Delete Files="$(DeployDirectory)/$(TargetName).dll;$(DeployDirectory)/$(TargetName).pdb;$(DeployDirectory)/$(TargetName).dll.mdb;$(DeployDirectory)/manifest.json" />
+  </Target>
+
+  <!-- Release: build a Thunderstore/Gale ZIP, without deploying to Valheim. -->
+  <Target Name="PackageRelease" AfterTargets="Build" DependsOnTargets="GenerateManifest"
+          Condition="'$(ModConfigured)' == 'true' And '$(Configuration)' == 'Release' And '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(ModName)' == '' Or '$(ModVersion)' == '' Or '$(ModDescription)' == ''"
+           Text="Complete the Thunderstore metadata in $(ModConfigFile)." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/README.md') Or !Exists('$(MSBuildProjectDirectory)/icon.png')"
+           Text="README.md and icon.png are required for Release packaging." />
     <RemoveDir Directories="$(PackageDirectory)" Condition="Exists('$(PackageDirectory)')" />
-    <MakeDir Directories="$(PackageDirectory)\plugins;$(ReleaseDirectory)" />
-    <Copy SourceFiles="$(TargetPath)"
-          DestinationFolder="$(PackageDirectory)\plugins" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\README.md;$(MSBuildProjectDirectory)\icon.png"
-          DestinationFolder="$(PackageDirectory)" />
-<!-- Generate manifest.json directly from ModConfig.props using PowerShell on Release builds. -->
-    <Exec Command="powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference='Stop'; [xml]$c=Get-Content -LiteralPath '$(MSBuildProjectDirectory)\ModConfig.props' -Raw; $p=$c.Project.PropertyGroup; $deps=@($p.ModDependencies -split '\s*;\s*' | Where-Object { $_ }); $m=[ordered]@{ name=[string]$p.AssemblyName; version_number=[string]$p.ModVersion; website_url=[string]$p.ModWebsiteUrl; description=[string]$p.ModDescription; dependencies=$deps }; $json=$m | ConvertTo-Json -Depth 5; [System.IO.File]::WriteAllText('$(PackageDirectory)\manifest.json', $json + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))&quot;" />
+    <MakeDir Directories="$(PackageDirectory)/plugins/$(ModName);$(ReleaseDirectory)" />
+    <ItemGroup>
+      <ReleaseMetadata Include="$(MSBuildProjectDirectory)/README.md" />
+      <ReleaseMetadata Include="$(MSBuildProjectDirectory)/icon.png" />
+      <ReleaseMetadata Include="$(IntermediateOutputPath)manifest.json" />
+      <ReleaseMetadata Include="$(MSBuildProjectDirectory)/CHANGELOG.md"
+                       Condition="Exists('$(MSBuildProjectDirectory)/CHANGELOG.md')" />
+      <ReleaseAssets Include="$(RuntimeAssetRoot)/**/*"
+                     Exclude="$(RuntimeAssetRoot)/**/ModConfig.props;$(RuntimeAssetRoot)/**/ModConfig.jsonc;$(RuntimeAssetRoot)/**/ModConfig.json;$(RuntimeAssetRoot)/**/ModConfig.generated.props;$(ModConfigFile)"
+                     Condition="Exists('$(RuntimeAssetRoot)')" />
+    </ItemGroup>
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PackageDirectory)/plugins/$(ModName)" />
+    <Copy SourceFiles="@(ReleaseMetadata)" DestinationFolder="$(PackageDirectory)" />
+    <Copy SourceFiles="@(ReleaseAssets)"
+          DestinationFiles="@(ReleaseAssets->'$(PackageDirectory)/plugins/$(ModName)/assets/%(RecursiveDir)%(Filename)%(Extension)')"
+          Condition="'@(ReleaseAssets)' != ''" />
     <ZipDirectory SourceDirectory="$(PackageDirectory)"
-                  DestinationFile="$(ReleaseZip)" Overwrite="true" />
-    <Message Importance="high" Text="Release ZIP: $(ReleaseZip)" />
+                  DestinationFile="$(ReleaseDirectory)/$(ModPackageName)-$(ModVersion).zip" Overwrite="true" />
+    <CallTarget Targets="RemovePackageStage" />
+    <Message Importance="high" Text="Release ZIP: $(ReleaseDirectory)/$(ModPackageName)-$(ModVersion).zip" />
+    <OnError ExecuteTargets="RemovePackageStage" />
   </Target>
 
-  <!-- Debug auto-deployment retained. Generated plugin metadata stays in obj/. -->
-  <Target Name="DeployDebug" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
-    <MakeDir Directories="$(DeployPath)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DeployPath)" />
+  <!-- Package is only a staging directory. Keep the finished ZIP, not its duplicate files. -->
+  <Target Name="RemovePackageStage" AfterTargets="Clean"
+          Condition="'$(ModConfigured)' == 'true' And '$(Configuration)' == 'Release'">
+    <RemoveDir Directories="$(PackageDirectory)" Condition="Exists('$(PackageDirectory)')" />
   </Target>
+
+  <!-- Serialize public metadata and source configuration without copying the private file. -->
+  <UsingTask TaskName="WriteModMetadata" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <OutputPath ParameterType="System.String" Required="true" />
+      <Mode ParameterType="System.String" Required="true" />
+      <Fields ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Fingerprint ParameterType="System.String" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Func<string, string> quote = value =>
+        {
+            var result = new System.Text.StringBuilder("\"");
+            foreach (char c in value ?? "")
+            {
+                switch (c)
+                {
+                    case '"': result.Append("\\\""); break;
+                    case '\\': result.Append("\\\\"); break;
+                    case '\b': result.Append("\\b"); break;
+                    case '\f': result.Append("\\f"); break;
+                    case '\n': result.Append("\\n"); break;
+                    case '\r': result.Append("\\r"); break;
+                    case '\t': result.Append("\\t"); break;
+                    default:
+                        if (c < 32 || c == '\u0085' || c == '\u2028' || c == '\u2029' || Char.IsSurrogate(c)) result.Append("\\u").Append(((int)c).ToString("x4"));
+                        else result.Append(c);
+                        break;
+                }
+            }
+            return result.Append('"').ToString();
+        };
+        var values = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var field in Fields) values[field.ItemSpec] = field.GetMetadata("Value");
+        Func<string, string> get = name => values.ContainsKey(name) ? values[name] : "";
+        Func<string, string> array = value =>
+        {
+            var list = new System.Collections.Generic.List<string>();
+            foreach (var entry in (value ?? "").Split(';')) if (!String.IsNullOrWhiteSpace(entry)) list.Add(quote(entry.Trim()));
+            return "[" + String.Join(", ", list) + "]";
+        };
+        string text;
+        if (Mode == "Identity")
+            text = "internal static class ModIdentity { internal const string Guid = " + quote(get("ModGuid")) +
+                "; internal const string Name = " + quote(get("ModDisplayName")) + "; internal const string Version = " + quote(get("ModVersion")) +
+                "; internal const string BuildFingerprint = " + quote(Fingerprint) + "; }";
+        else if (Mode == "Manifest")
+            text = "{\n  \"name\": " + quote(get("ModPackageName")) + ",\n  \"version_number\": " + quote(get("ModVersion")) +
+                ",\n  \"website_url\": " + quote(get("ModWebsite")) + ",\n  \"description\": " + quote(get("ModDescription")) +
+                ",\n  \"dependencies\": " + array(get("ModDependencies")) + "\n}";
+        else
+        {
+            var lines = new System.Collections.Generic.List<string>();
+            Action<string, string, string> add = (label, value, comment) =>
+            {
+                if (!String.IsNullOrEmpty(comment)) lines.Add("  // " + comment + "\n  " + quote(label) + ": " + value);
+                else lines.Add("  " + quote(label) + ": " + value);
+            };
+            add("Mod name", quote(get("ModName")), "");
+            add("Mod display name", quote(get("ModDisplayName")), "");
+            add("Mod GUID", quote(get("ModGuid")), "");
+            add("Mod version", quote(get("ModVersion")), "");
+            add("Mod package name", quote(get("ModPackageName")), "Thunderstore name, e.g. My_First_Mod. No spaces.");
+            add("Mod description", quote(get("ModDescription")), "");
+            add("Mod website", quote(get("ModWebsite")), "Optional website or GitHub link.");
+            add("Package dependencies", array(get("ModDependencies")), "Mods players need installed. Keep BepInExPack.\n  // Copy each mod's Dependency string from Thunderstore.");
+            add("DLL references", array(get("ModReferences")), "Automatically referenced: assembly_valheim.dll, UnityEngine.dll, UnityEngine.CoreModule.dll,\n  // BepInEx.dll, 0Harmony.dll and Jotunn.dll (if installed).\n  // Add full DLL filenames (including .dll) in quotes, separated by commas.\n  // Example: [\"UnityEngine.UI.dll\"]");
+            add("Valheim Path", quote(""), "Steam > Valheim > Manage > Browse local files. Copy the game folder.\n  // Use forward slashes in paths.");
+            add("Mod profile path", quote(""), "Gale > File > Open profile folder (or game folder for manual BepInEx).\n  // Finds dependencies and deploys test builds. Blank = build only.");
+            text = "{\n" + String.Join(",\n", lines) + "\n}";
+        }
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(OutputPath));
+        System.IO.File.WriteAllText(OutputPath, text + "\n", new System.Text.UTF8Encoding(false));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- Export shareable source after a successful Release package. No local config or game DLLs. -->
+  <Target Name="PackageSource" AfterTargets="PackageRelease" DependsOnTargets="CollectModMetadata"
+          Condition="'$(ModConfigured)' == 'true' And '$(Configuration)' == 'Release' And '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <SourceStage>$(MSBuildProjectDirectory)/.build/SourcePackage</SourceStage>
+    </PropertyGroup>
+    <RemoveDir Directories="$(SourceStage)" Condition="Exists('$(SourceStage)')" />
+    <MakeDir Directories="$(SourceStage);$(ReleaseDirectory)" />
+    <ItemGroup>
+      <!-- Include editable project files, including future source and assets, but not machine/build output. -->
+      <SourceFile Include="$(MSBuildProjectDirectory)/**/*"
+                  Exclude="$(MSBuildProjectDirectory)/**/.build/**/*;$(MSBuildProjectDirectory)/**/bin/**/*;$(MSBuildProjectDirectory)/**/obj/**/*;$(MSBuildProjectDirectory)/**/.git/**/*;$(MSBuildProjectDirectory)/**/.vs/**/*;$(MSBuildProjectDirectory)/**/.idea/**/*;$(MSBuildProjectDirectory)/**/.vscode/**/*;$(MSBuildProjectDirectory)/**/Package/**/*;$(MSBuildProjectDirectory)/**/Releases/**/*;$(MSBuildProjectDirectory)/**/BuildOutput/**/*;$(ReleaseDirectory)/**/*;$(MSBuildProjectDirectory)/**/ModConfig.props;$(MSBuildProjectDirectory)/**/ModConfig.props.example;$(MSBuildProjectDirectory)/**/ModConfig.jsonc;$(MSBuildProjectDirectory)/**/ModConfig.json;$(MSBuildProjectDirectory)/**/ModConfig.generated.props;$(MSBuildProjectDirectory)/**/ModConfig.example.jsonc;$(MSBuildProjectDirectory)/**/ModConfig.example.json;$(ModConfigFile);$(MSBuildProjectDirectory)/**/*.user;$(MSBuildProjectDirectory)/**/*.suo;$(MSBuildProjectDirectory)/**/*.zip;$(MSBuildProjectDirectory)/**/*.dll;$(MSBuildProjectDirectory)/**/*.pdb;$(MSBuildProjectDirectory)/**/*.mdb;$(MSBuildProjectDirectory)/**/.venv/**/*;$(MSBuildProjectDirectory)/**/secrets/**/*;$(MSBuildProjectDirectory)/**/*.pfx;$(MSBuildProjectDirectory)/**/*.key;$(MSBuildProjectDirectory)/**/.env;$(MSBuildProjectDirectory)/**/.env.*;$(MSBuildProjectDirectory)/**/LogOutput.log;$(MSBuildProjectDirectory)/**/BepInEx/**/*;$(MSBuildProjectDirectory)/**/Valheim_Data/**/*" />
+      <SourceFile Remove="$(MSBuildProjectDirectory)/.editorconfig;$(MSBuildProjectDirectory)/.gitignore" />
+      <SourceFile Include="$(MSBuildProjectDirectory)/.gitignore" Condition="Exists('$(MSBuildProjectDirectory)/.gitignore')" />
+      <SourceFile Include="$(MSBuildProjectDirectory)/.editorconfig"
+                  Condition="Exists('$(MSBuildProjectDirectory)/.editorconfig')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SourceFile)"
+          DestinationFiles="@(SourceFile->'$(SourceStage)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <WriteModMetadata OutputPath="$(SourceStage)/ModConfig.example.jsonc" Mode="SourceConfig" Fields="@(ModMetadata)" />
+    <ItemGroup>
+      <PrivateSourceConfig Include="$(SourceStage)/**/ModConfig.props;$(SourceStage)/**/ModConfig.jsonc;$(SourceStage)/**/ModConfig.json;$(SourceStage)/**/ModConfig.generated.props" />
+    </ItemGroup>
+    <Error Condition="'@(PrivateSourceConfig)' != ''" Text="Source packaging blocked: private configuration found in staging." />
+    <ZipDirectory SourceDirectory="$(SourceStage)"
+                  DestinationFile="$(ReleaseDirectory)/$(ModName)_FullSource.zip" Overwrite="true" />
+    <RemoveDir Directories="$(SourceStage)" />
+    <Message Importance="high" Text="Source ZIP: $(ReleaseDirectory)/$(ModName)_FullSource.zip" />
+    <OnError ExecuteTargets="RemoveSourceStage" />
+  </Target>
+
+  <Target Name="RemoveSourceStage" AfterTargets="Clean" Condition="'$(ModConfigured)' == 'true' And '$(Configuration)' == 'Release'">
+    <RemoveDir Directories="$(MSBuildProjectDirectory)/.build/SourcePackage" Condition="Exists('$(MSBuildProjectDirectory)/.build/SourcePackage')" />
+  </Target>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <ItemGroup Condition="'$(DesignTimeBuild)' == 'true' And Exists('$(IntermediateOutputPath)ModIdentity.g.cs')">
+    <Compile Include="$(IntermediateOutputPath)ModIdentity.g.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(ModConfigured)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+    <BuildDependsOn>DispatchConfiguredBuild</BuildDependsOn>
+    <CleanDependsOn>DispatchConfiguredClean</CleanDependsOn>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ModConfigured)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <CleanDependsOn>ValidateModConfig;$(CleanDependsOn)</CleanDependsOn>
+  </PropertyGroup>
 </Project>

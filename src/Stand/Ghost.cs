@@ -11,7 +11,6 @@ namespace ItemStandMenu
     internal static class PlacementGhost
     {
         private static readonly FieldInfo GhostField = AccessTools.Field(typeof(Player), "m_placementGhost");
-        private static readonly HashSet<string> Warnings = new HashSet<string>();
         private static Material directionMaterial;
         private const float ArrowThickness = 0.02f;
         private static readonly Vector3[] ArrowFootprint =
@@ -45,35 +44,38 @@ namespace ItemStandMenu
         {
 
             if (__state) __state.SetActive(false);
-            if (GhostField == null) return;
-            GameObject ghost = GhostField.GetValue(__instance) as GameObject;
-            if (!ghost) return;
-
             // Look up the chosen item again because the preview may not remember it.
             Piece selected = __instance.GetSelectedPiece();
             ShortcutPiece marker = selected ? selected.GetComponent<ShortcutPiece>() : null;
             if (!marker || string.IsNullOrEmpty(marker.ItemPrefabName)) return;
+            GameObject ghost = GhostField?.GetValue(__instance) as GameObject;
+            if (!ghost)
+            {
+                Attachment.Warn(marker.ItemPrefabName, marker.StandPrefabName, "Placement ghost is missing.");
+                return;
+            }
             // The arrow is already included. Avoid showing the same item twice.
             if (ghost.transform.Find("ItemStand_ItemPreview") ||
                 ghost.GetComponentInChildren<PlacementPreviewMarker>(true)) return;
 
             ItemStand stand = ghost.GetComponent<ItemStand>();
-            if (!stand) return;
-            GameObject item = ObjectDB.instance ? ObjectDB.instance.GetItemPrefab(marker.ItemPrefabName) : null;
-            ItemDrop drop = item ? item.GetComponent<ItemDrop>() : null;
-            if (!drop || drop.m_itemData == null)
+            ItemDrop drop = Attachment.Resolve(marker.ItemPrefabName);
+            if (!stand || !drop)
             {
-                WarnOnce(marker.ItemPrefabName, "model", "Could not find 3D model for " + marker.ItemPrefabName + ".");
+                Attachment.Warn(marker.ItemPrefabName, marker.StandPrefabName, "Preview is missing stand or registered item data.");
                 return;
             }
 
+            GameObject preview = null;
+            GameObject holder = null;
             try
             {
                 // Check other installed mods if Valheim cannot display this item.
-                GameObject attachPrefab = Attachment.GetPrefab(item);
+                GameObject attachPrefab = Model.Prepare(drop.gameObject, Attachment.GetDisplaySource(drop.gameObject),
+                    out holder, out bool fallback);
                 if (!attachPrefab)
                 {
-                    WarnOnce(marker.ItemPrefabName, "model", "Could not find 3D model for " + marker.ItemPrefabName + ".");
+                    Attachment.Warn(marker.ItemPrefabName, marker.StandPrefabName, "Preview attachment prefab is missing.");
                     return;
                 }
 
@@ -81,11 +83,11 @@ namespace ItemStandMenu
                 Transform attachPoint = stand.GetAttach(drop.m_itemData);
                 if (!modelPrefab || !attachPoint)
                 {
-                    WarnOnce(marker.ItemPrefabName, "preview", "Could not preview " + marker.ItemPrefabName + " on the item stand.");
+                    Attachment.Warn(marker.ItemPrefabName, marker.StandPrefabName, "Preview model or attachment point is missing.");
                     return;
                 }
 
-                GameObject preview = UnityEngine.Object.Instantiate(modelPrefab, attachPoint, false);
+                preview = UnityEngine.Object.Instantiate(modelPrefab, attachPoint, false);
                 preview.name = "ItemStand_ItemPreview";
                 preview.transform.localPosition = attachPrefab.transform.localPosition;
                 preview.transform.localRotation = attachPrefab.transform.localRotation;
@@ -102,6 +104,13 @@ namespace ItemStandMenu
                     preview.transform.localScale = Vector3.Scale(preview.transform.localScale, s.m_scale);
                 }
 
+                if (!Attachment.ValidTransform(preview.transform))
+                {
+                    UnityEngine.Object.Destroy(preview);
+                    Attachment.Warn(marker.ItemPrefabName, marker.StandPrefabName, "Preview transform is invalid.");
+                    return;
+                }
+
                 foreach (MonoBehaviour component in preview.GetComponentsInChildren<MonoBehaviour>(true))
                     component.enabled = false;
                 foreach (Collider collider in preview.GetComponentsInChildren<Collider>(true))
@@ -110,6 +119,7 @@ namespace ItemStandMenu
                     body.isKinematic = true;
 
                 preview.SetActive(true);
+                Model.Align(stand, drop.m_itemData, preview, fallback);
                 bool hasVisibleRenderer = false;
                 foreach (Renderer renderer in preview.GetComponentsInChildren<Renderer>(true))
                     if (renderer && renderer.enabled && renderer.gameObject.activeInHierarchy)
@@ -120,7 +130,7 @@ namespace ItemStandMenu
                 if (!hasVisibleRenderer)
                 {
                     UnityEngine.Object.Destroy(preview);
-                    WarnOnce(marker.ItemPrefabName, "preview", "Could not preview " + marker.ItemPrefabName + " on the item stand.");
+                    Attachment.Warn(marker.ItemPrefabName, marker.StandPrefabName, "Preview has no active renderer.");
                     return;
                 }
                 preview.AddComponent<PlacementPreviewMarker>();
@@ -128,8 +138,18 @@ namespace ItemStandMenu
             }
             catch (Exception ex)
             {
-                WarnOnce(marker.ItemPrefabName, "preview", "Could not preview " + marker.ItemPrefabName + " on the item stand.", ex);
+                if (preview) UnityEngine.Object.Destroy(preview);
+                Attachment.Warn(marker.ItemPrefabName, marker.StandPrefabName, "Preview creation failed.", ex);
             }
+            finally
+            {
+                if (holder) UnityEngine.Object.Destroy(holder);
+            }
+        }
+
+        private static void Finalizer(GameObject __state)
+        {
+            if (__state && __state.activeSelf) __state.SetActive(false);
         }
 
         // Add the arrow before creating the preview, so placed stands never keep it.
@@ -193,12 +213,7 @@ namespace ItemStandMenu
             renderer.sharedMaterial = directionMaterial;
         }
 
-        private static void WarnOnce(string item, string category, string message, Exception exception = null)
-        {
-            if (!Warnings.Add(item + ":" + category)) return;
-            Debug.LogWarning("[Valerius Item Stand Menu] " + message);
-            if (exception != null) Debug.LogException(exception);
-        }
+
     }
 
     internal sealed class PlacementPreviewMarker : MonoBehaviour { }

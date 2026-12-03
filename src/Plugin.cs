@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using BepInEx;
 using HarmonyLib;
@@ -8,10 +7,14 @@ using UnityEngine;
 
 namespace ItemStandMenu
 {
-    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    [BepInPlugin(ModIdentity.Guid, ModIdentity.Name, ModIdentity.Version)]
     [BepInDependency(Jotunn.Main.ModGuid, BepInDependency.DependencyFlags.HardDependency)]
     public sealed partial class Plugin : BaseUnityPlugin
     {
+        public const string PluginGuid = ModIdentity.Guid;
+        public const string PluginName = ModIdentity.Name;
+        public const string PluginVersion = ModIdentity.Version;
+
         internal const string PiecePrefix = "ItemStandMenu_Proxy";
         internal const int BatchSize = 1;
 
@@ -38,6 +41,7 @@ namespace ItemStandMenu
         private int shown;
         private int windowStart;
         private bool building;
+        private ObjectDB lastDatabase;
         private int lastDatabaseCount = -1;
         private Piece selectedDisplayPiece;
         private Piece selectedPlacementProxy;
@@ -49,7 +53,13 @@ namespace ItemStandMenu
             return true;
         }
 
-        private void Update() => ProgressiveBuildMenu.Tick();
+        private void Update()
+        {
+            ProgressiveBuildMenu.Tick();
+#if DEBUG
+            UpdateGallery();
+#endif
+        }
         internal Piece StandPieceFor(bool h) => h ? horizontal?.GetComponent<ShortcutPiece>()?.StandPiece : vertical?.GetComponent<ShortcutPiece>()?.StandPiece;
         internal int MatchCount => matches.Count;
         internal int LoadedCount => shown;
@@ -61,16 +71,25 @@ namespace ItemStandMenu
         private void Awake()
         {
             Instance = this;
+#if DEBUG
+            Logger.LogInfo($"DEBUG BUILD {ModIdentity.BuildFingerprint}");
+#endif
             ModQuery.Enable();
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(Plugin).Assembly);
             SmoothBrainSailing.TryInstall(harmony);
             PieceManager.OnPiecesRegistered += Register;
             ItemManager.OnItemsRegisteredFejd += Register;
+#if DEBUG
+            RegisterGallery();
+#endif
         }
 
         private void OnDestroy()
         {
+#if DEBUG
+            DisposeGallery();
+#endif
             PieceManager.OnPiecesRegistered -= Register;
             ItemManager.OnItemsRegisteredFejd -= Register;
             harmony?.UnpatchSelf();
@@ -85,6 +104,8 @@ namespace ItemStandMenu
             foreach (Piece piece in menuPool) if (piece) Destroy(piece.gameObject);
             if (horizontal) Destroy(horizontal.gameObject);
             if (vertical) Destroy(vertical.gameObject);
+            ClearGeneratedIcons();
+            Attachment.ResetWarnings();
             Instance = null;
         }
 
