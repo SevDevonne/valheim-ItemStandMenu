@@ -8,7 +8,6 @@ using UnityEngine.UI;
 
 namespace ItemStandMenu
 {
-    // Show H or V on each item icon, and clear old letters when reused.
     [HarmonyPatch(typeof(BuildUiPieceButton), nameof(BuildUiPieceButton.Setup))]
     internal static class OrientationBadge
     {
@@ -19,25 +18,31 @@ namespace ItemStandMenu
 
         private static void Prefix(BuildUiPieceButton __instance)
         {
-            // Remove the old callback so each button responds only once.
-            if (!__instance || LanguageChangeField == null) return;
+            // Removeold callbacks
+            if (!__instance || LanguageChangeField == null)
+                return;
             var handlers = LanguageChangeField.GetValue(null) as Action;
-            if (handlers == null) return;
+            if (handlers == null)
+                return;
             LanguageChangeField.SetValue(null, (Action)Delegate.Remove(
                 handlers, new Action(__instance.RefreshSearchTerm)));
         }
 
         private static string GetOrientation(string name)
         {
-            if (name == null) return null;
-            if (name.EndsWith(" (Horizontal)", StringComparison.Ordinal)) return "H";
-            if (name.EndsWith(" (Vertical)", StringComparison.Ordinal)) return "V";
+            if (name == null)
+                return null;
+            if (name.EndsWith(" (Horizontal)", StringComparison.Ordinal))
+                return "H";
+            if (name.EndsWith(" (Vertical)", StringComparison.Ordinal))
+                return "V";
             return null;
         }
 
         internal static void WarnOrientationLabels()
         {
-            if (warnedOrientationLabels) return;
+            if (warnedOrientationLabels)
+                return;
             warnedOrientationLabels = true;
             Debug.LogWarning("[Valerius Item Stand Menu] Could not display orientation labels on Hammer menu icons.");
         }
@@ -49,20 +54,23 @@ namespace ItemStandMenu
 
         private static void Postfix(BuildUiPieceButton __instance, Piece pieceInfo)
         {
-            if (!__instance) return;
+            if (!__instance)
+                return;
 
             var badge = __instance.GetComponent<OrientationBadgeView>();
             if (!pieceInfo || !pieceInfo.GetComponent<MenuChoice>())
             {
 
-                if (badge) badge.SetOrientation(null);
+                if (badge)
+                    badge.SetOrientation(null);
                 return;
             }
 
             string orientation = GetOrientation(pieceInfo.m_name);
             if (orientation == null)
             {
-                if (badge) badge.SetOrientation(null);
+                if (badge)
+                    badge.SetOrientation(null);
                 return;
             }
 
@@ -126,9 +134,8 @@ namespace ItemStandMenu
             label.alignment = TextAlignmentOptions.Center;
             label.fontSize = 25f;
             label.fontStyle = FontStyles.Bold;
-            label.enableWordWrapping = false;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
             label.color = new Color32(255, 202, 96, 255);
-            // A shared text material avoids crashes when hidden menu buttons are updated.
             if (!outlinedMaterial)
             {
                 outlinedMaterial = new Material(font.material);
@@ -137,7 +144,6 @@ namespace ItemStandMenu
                     outlinedMaterial.SetColor(ShaderUtilities.ID_OutlineColor, Color.black);
                 if (outlinedMaterial.HasProperty(ShaderUtilities.ID_OutlineWidth))
                     outlinedMaterial.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.20f);
-                // Make the letters thicker without enlarging their black border.
                 if (outlinedMaterial.HasProperty(ShaderUtilities.ID_FaceDilate))
                     outlinedMaterial.SetFloat(ShaderUtilities.ID_FaceDilate, 0.12f);
             }
@@ -147,24 +153,29 @@ namespace ItemStandMenu
 
         private static TMP_FontAsset FindGameFont(RectTransform icon)
         {
-            if (cachedFont && cachedFont.material) return cachedFont;
-            // Match the game menu font, even when some buttons are hidden.
+            if (cachedFont && cachedFont.material)
+                return cachedFont;
+            // Match the game menu font.
             var ui = icon.GetComponentInParent<BuildUi>();
             if (ui)
                 foreach (TextMeshProUGUI text in ui.GetComponentsInChildren<TextMeshProUGUI>(true))
-                    if (text && text.font && text.font.material) return cachedFont = text.font;
+                    if (text && text.font && text.font.material)
+                        return cachedFont = text.font;
 
             foreach (TextMeshProUGUI text in Resources.FindObjectsOfTypeAll<TextMeshProUGUI>())
-                if (text && text.font && text.font.material) return cachedFont = text.font;
+                if (text && text.font && text.font.material)
+                    return cachedFont = text.font;
 
             foreach (TMP_FontAsset font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
-                if (font && font.material) return cachedFont = font;
+                if (font && font.material)
+                    return cachedFont = font;
             return null;
         }
 
         internal void SetOrientation(string orientation)
         {
-            if (!label) return;
+            if (!label)
+                return;
             label.text = orientation ?? string.Empty;
             label.transform.parent.gameObject.SetActive(orientation != null);
         }
