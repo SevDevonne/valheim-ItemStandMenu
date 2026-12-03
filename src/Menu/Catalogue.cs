@@ -284,6 +284,7 @@ namespace ItemStandMenu
                 Destroy(icon);
             }
             orientationIcons.Clear();
+            OrientationIcon.Clear();
             foreach (Sprite icon in generatedIcons.Values)
             {
                 if (!icon) continue;

@@ -53,9 +53,6 @@ Install through `Gale`, `r2modman` or `Thunderstore Mod Manager`. Required depen
 
 ## Changelog
 
-## 1.1.2 
- - Add SenealUI compatibility
-
 ### 1.1.1
 - Update README.MD
 
