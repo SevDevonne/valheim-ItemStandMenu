@@ -218,6 +218,7 @@ namespace ItemStandMenu
                         if (upgrade) upgrade.gameObject.SetActive(false);
                         var favorite = ButtonFavorite?.GetValue(button) as Image;
                         if (favorite) favorite.gameObject.SetActive(false);
+                        OrientationBadge.Apply(button, piece);
                         var rect = button.transform as RectTransform;
                         if (rect)
                         {

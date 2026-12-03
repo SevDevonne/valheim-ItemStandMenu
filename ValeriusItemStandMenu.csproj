@@ -56,10 +56,6 @@
       <HintPath>$(ValheimManagedPath)/UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="UnityEngine.UIModule">
-      <HintPath>$(ValheimManagedPath)/UnityEngine.UIModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
     <Reference Include="BepInEx">
       <HintPath>$(BepInExCorePath)/BepInEx.dll</HintPath>
       <Private>false</Private>
@@ -329,7 +325,7 @@ try {
         var names = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var builtIn = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "assembly_valheim.dll", "UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.UIModule.dll", "BepInEx.dll", "0Harmony.dll"
+            "assembly_valheim.dll", "UnityEngine.dll", "UnityEngine.CoreModule.dll", "BepInEx.dll", "0Harmony.dll"
         };
         Action<string, string> issue = (name, detail) =>
         {
