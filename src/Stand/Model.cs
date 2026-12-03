@@ -7,14 +7,16 @@ namespace ItemStandMenu
 {
     internal static class Model
     {
-        internal static GameObject Prepare(GameObject item, GameObject source, out GameObject holder, out bool fallback, bool isolate = false)
+        internal static GameObject Prepare(GameObject item, GameObject source, bool recover, out GameObject holder, out bool recovered, bool isolate = false)
         {
             holder = null;
-            fallback = false;
+            recovered = false;
             if (!item || !source) return source;
             Transform authored = item.transform.Find("attach");
             GameObject feast = FindFeast(item);
-            fallback = feast || !authored || source != authored.gameObject;
+            // Mesh isolation does not mean the model needs alignment.
+            bool fallback = feast || !authored || source != authored.gameObject;
+            recovered = recover || feast;
             GameObject model = feast ? feast : ItemStand.GetAttachGameObject(source);
             if (feast) source = feast;
             if (!model) return null;
@@ -26,6 +28,7 @@ namespace ItemStandMenu
                 if (renderers.Count == 0 && fallback && !feast && model != item)
                 {
                     model = source = item;
+                    recovered = true;
                     renderers = SelectRenderers(model);
                 }
                 if (renderers.Count == 0)
@@ -273,13 +276,9 @@ namespace ItemStandMenu
             return true;
         }
 
-        internal static void Align(ItemStand stand, ItemDrop.ItemData item, GameObject visual, bool fallback)
+        internal static void Align(ItemStand stand, GameObject visual, bool recovered)
         {
-            if (!stand || !visual || !stand.m_attachOther || !ZNetScene.instance) return;
-            // Leave native authored displays alone. Fallback models may need correction even with an offset.
-            if (!fallback && item.m_shared.m_itemStandOffsets != null)
-                foreach (var offset in item.m_shared.m_itemStandOffsets)
-                    if (offset != null && (offset.m_orientations & stand.m_orientationType) != ItemStand.Orientation.None) return;
+            if (!recovered || !stand || !visual || !stand.m_attachOther || !ZNetScene.instance) return;
 
             bool horizontal = (stand.m_orientationType & ItemStand.Orientation.Horizontal) != ItemStand.Orientation.None;
             GameObject boardPrefab = ZNetScene.instance.GetPrefab(horizontal ? "itemstandh" : "itemstand");
@@ -369,7 +368,7 @@ namespace ItemStandMenu
             internal ItemStand Stand;
             internal int Hash;
             internal GameObject Holder;
-            internal bool Fallback;
+            internal bool Recovered;
             internal bool Prepared;
         }
         [ThreadStatic] internal static Context Current;
@@ -391,7 +390,7 @@ namespace ItemStandMenu
             GameObject item = ObjectDB.instance.GetItemPrefab(__state.Hash);
             ItemDrop drop = item ? item.GetComponent<ItemDrop>() : null;
             if (!drop || drop.m_itemData?.m_shared == null) return;
-            try { Model.Align(__instance, drop.m_itemData, ___m_visualItem, __state.Fallback); }
+            try { Model.Align(__instance, ___m_visualItem, __state.Recovered); }
             catch (Exception ex) { Attachment.Warn(item.name, __instance.name, "Display alignment failed.", ex); }
         }
 
@@ -434,7 +433,7 @@ namespace ItemStandMenu
                 if (recover) __result = item;
             }
             if (!__result) return;
-            __result = Model.Prepare(item, __result, out context.Holder, out context.Fallback);
+            __result = Model.Prepare(item, __result, recover, out context.Holder, out context.Recovered);
             context.Prepared = __result != null;
 #if DEBUG
             var observation = context.Stand.GetComponent<GalleryObservation>();

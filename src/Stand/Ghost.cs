@@ -71,8 +71,8 @@ namespace ItemStandMenu
             try
             {
                 // Check other installed mods if Valheim cannot display this item.
-                GameObject attachPrefab = Model.Prepare(drop.gameObject, Attachment.GetDisplaySource(drop.gameObject),
-                    out holder, out bool fallback);
+                GameObject source = Attachment.GetDisplaySource(drop.gameObject, out bool recover);
+                GameObject attachPrefab = Model.Prepare(drop.gameObject, source, recover, out holder, out bool recovered);
                 if (!attachPrefab)
                 {
                     Attachment.Warn(marker.ItemPrefabName, marker.StandPrefabName, "Preview attachment prefab is missing.");
@@ -119,7 +119,7 @@ namespace ItemStandMenu
                     body.isKinematic = true;
 
                 preview.SetActive(true);
-                Model.Align(stand, drop.m_itemData, preview, fallback);
+                Model.Align(stand, preview, recovered);
                 bool hasVisibleRenderer = false;
                 foreach (Renderer renderer in preview.GetComponentsInChildren<Renderer>(true))
                     if (renderer && renderer.enabled && renderer.gameObject.activeInHierarchy)

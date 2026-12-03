@@ -86,7 +86,7 @@ namespace ItemStandMenu
                         Attachment.Warn(name, "catalogue", "Missing item data.");
                         continue;
                     }
-                    GameObject source = Attachment.GetDisplaySource(items[name]);
+                    GameObject source = Attachment.GetDisplaySource(items[name], out _);
                     if (!source)
                     {
                         missingModel++;
@@ -229,8 +229,8 @@ namespace ItemStandMenu
                     ItemDrop item = Attachment.Resolve(entry.ItemName);
                     if (item)
                     {
-                        GameObject source = Attachment.GetDisplaySource(item.gameObject);
-                        GameObject template = Model.Prepare(item.gameObject, source, out holder, out _, true);
+                        GameObject source = Attachment.GetDisplaySource(item.gameObject, out bool recover);
+                        GameObject template = Model.Prepare(item.gameObject, source, recover, out holder, out _, true);
                         if (template && holder)
                         {
                             holder.transform.position = Vector3.down * 10000f;

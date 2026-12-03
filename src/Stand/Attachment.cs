@@ -77,14 +77,19 @@ namespace ItemStandMenu
             return model && model.GetComponentInChildren<Renderer>(true);
         }
 
-        internal static GameObject GetDisplaySource(GameObject item)
+        internal static GameObject GetDisplaySource(GameObject item, out bool recovered)
         {
+            recovered = false;
             if (!item) return null;
             try
             {
                 GameObject attach = GetPrefab(item);
                 if (HasRenderer(attach)) return attach;
-                if (Model.CanRecover(item)) return item;
+                if (Model.CanRecover(item))
+                {
+                    recovered = true;
+                    return item;
+                }
                 return null;
             }
             catch (Exception ex)
